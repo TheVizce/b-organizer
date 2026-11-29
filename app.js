@@ -4717,6 +4717,7 @@
       if (rater.cmp && t.closest('.rt-cmp')) { rater.cmp.remove(); rater.cmp = null; return; }
       const ad = t.closest('[data-adult]'); if (ad) { setAdult(ad.dataset.id, ad.dataset.adult); raterCats(); return; }
       const kb = t.closest('[data-known]'); if (kb) { setKnown(kb.dataset.id, kb.dataset.known); raterCats(); return; }
+      const cm = t.closest('[data-cmp-mode]'); if (cm) { ui.raterCmp = cm.dataset.cmpMode; saveUI(); raterRef(); return; }
       const sc = t.closest('[data-score]');
       if (sc) { raterSet(SCORE_CATS.findIndex(c => c.f === sc.dataset.score), sc.dataset.val === '' ? '' : Number(sc.dataset.val), false); return; }
       const rs = t.closest('[data-ref-set]'); if (rs) { rater.preview = null; raterSet(rater.cat, Number(rs.dataset.refSet), false); return; }
@@ -5483,7 +5484,22 @@
           ${peers.length > lim ? `<button class="rt-ref-more" data-ref-more="${n}">+${peers.length - lim}</button>` : ''}${!peers.length ? '<span class="muted">– noch niemand</span>' : ''}</div>
       </div>`;
     };
-    box.innerHTML = `<div class="rt-ref-head"><b>${esc(c.label)}</b> <span class="muted">${rater.preview ? 'Vorschau für ' + lbl(center) : 'Vergleich zu ' + lbl(center)} – ${TOUCH() ? 'Bild antippen = Gegenüberstellung' : 'Klick auf ein Bild zeigt es groß'}, auf den Wert setzt ihn</span></div>
+    // Handy: kompakte Leiste (eine Zeile, waagerecht wischen) – „mehr“ klappt die ausführliche Ansicht auf, ✕ blendet aus
+    const narrow = window.matchMedia('(max-width: 760px)').matches, mode = ui.raterCmp || 'compact';
+    box.classList.toggle('compact', narrow && mode === 'compact');
+    box.classList.toggle('off', narrow && mode === 'off');
+    if (narrow && mode === 'off') { box.innerHTML = `<button class="rt-cmp-on" data-cmp-mode="compact">⇄ Vergleich mit anderen zeigen</button>`; return; }
+    if (narrow && mode === 'compact') {
+      const grp = (n, kind) => {
+        if (n == null || (kind === 'up' && center >= top) || (kind === 'down' && center <= bottom)) return '';
+        const peers = sortPeers(byVal.get(n) || []); if (!peers.length && kind !== 'same') return '';
+        return `<span class="cm-g ${kind}"><button class="cm-l" data-ref-set="${n}" title="${lbl(n)} setzen">${kind === 'up' ? '▲' : kind === 'down' ? '▼' : '='}<b>${lbl(n)}</b><i>${peers.length}</i></button>${peers.slice(0, kind === 'same' ? 6 : 4).map(x => `<button class="cm-i" data-ref-open="${esc(x._id)}" title="${esc(v(x, 'Name'))}">${coverTag(x)}</button>`).join('')}${peers.length > (kind === 'same' ? 6 : 4) ? `<span class="cm-more">+${peers.length - (kind === 'same' ? 6 : 4)}</span>` : ''}</span>`;
+      };
+      box.innerHTML = `<div class="cm-bar"><div class="cm-strip">${grp(above, 'up')}${grp(center, 'same')}${grp(below, 'down')}</div>
+        <span class="cm-btns"><button data-cmp-mode="full" title="Ausführlicher Vergleich mit Namen">⤢</button><button data-cmp-mode="off" title="Vergleich ausblenden">✕</button></span></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="rt-ref-head"><b>${esc(c.label)}</b> <span class="muted">${rater.preview ? 'Vorschau für ' + lbl(center) : 'Vergleich zu ' + lbl(center)} – ${TOUCH() ? 'Bild antippen = Gegenüberstellung' : 'Klick auf ein Bild zeigt es groß'}, auf den Wert setzt ihn</span>${narrow ? '<button class="rt-cmp-less" data-cmp-mode="compact" title="Kompakt">⤡ kompakt</button>' : ''}</div>
       ${row(above, 'up')}${row(center, 'same')}${row(below, 'down')}`;
   }
   function raterSet(ci, val, advance) {
