@@ -1566,3 +1566,6 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .rater.rt-big .rt-stage img { cursor: zoom-out; }
   .rt-panel { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
 }
+/* Zurück/Weiter: statt fester dunkler Leiste ein weicher Verlauf – Inhalt scheint oben durch, Knöpfe bleiben lesbar */
+.rt-nav { background: linear-gradient(to top, var(--bg) 55%, color-mix(in srgb, var(--bg) 0%, transparent)); padding-top: 18px; pointer-events: none; }
+.rt-nav > * { pointer-events: auto; }
