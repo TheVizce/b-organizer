@@ -4671,7 +4671,7 @@
     const ids = shown.filter(e => (!onlyOpen || !hasScore(e)) && !(IS_CHARS && v(e, 'Adult') === 'nein')).map(e => e._id);
     if (!ids.length) { toast(onlyOpen ? 'In der aktuellen Liste ist schon alles nach Kategorien bewertet.' : 'Keine Einträge in der Liste.'); return; }
     const el = document.createElement('div');
-    el.className = 'rater';
+    el.className = 'rater' + (ui.raterBig ? ' rt-big' : '');
     el.innerHTML = `
       <div class="rt-top">
         <button class="rt-name" title="Details öffnen"></button>
@@ -4726,6 +4726,8 @@
       if (ro && TOUCH()) { raterCompare(ro.dataset.refOpen); return; }
       if (ro) { const x = byId(ro.dataset.refOpen); if (x) { const u = images(x)[0]; const im = $('.rt-stage img', rater.el); if (u) { rater.peek = x._id; im.src = R(u); $('.rt-imgc', rater.el).textContent = 'Vergleich: ' + v(x, 'Name') + ' – Bild antippen für zurück'; } } return; }
       if (t.closest('.rt-stage img') && rater.peek) { rater.peek = null; raterImgShow(); return; }
+      // Handy: Bild antippen = groß (zum Aussuchen des Kachelbilds, wischen bleibt im Eintrag), nochmal = zurück
+      if (t.closest('.rt-stage img') && window.matchMedia('(max-width: 800px)').matches) { rater.el.classList.toggle('rt-big'); ui.raterBig = rater.el.classList.contains('rt-big'); saveUI(); return; }
       const row = t.closest('[data-sc-idx]'); if (row) { rater.cat = Number(row.dataset.scIdx); raterCats(); return; }
       if (t.closest('.rt-name')) { const id = rater.ids[rater.i]; closeRater(); showDetail(id); }
     });

@@ -1558,3 +1558,11 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .cm-btns button, .rt-cmp-less { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font: inherit; font-size: 12px; width: 26px; height: 20px; padding: 0; cursor: pointer; }
 .rt-cmp-less { width: auto; padding: 0 8px; margin-left: auto; }
 .rt-cmp-on { background: none; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 10px; width: 100%; cursor: pointer; }
+/* Bewertungsmodus am Handy: Bild etwas kleiner; antippen = groß (Kachelbild aussuchen), nochmal = zurück */
+@media (max-width: 800px) {
+  .rater .rt-body { grid-template-rows: 30vh 1fr; transition: grid-template-rows .2s ease; }
+  .rater.rt-big .rt-body { grid-template-rows: 70vh 1fr; }
+  .rater .rt-stage img { cursor: zoom-in; }
+  .rater.rt-big .rt-stage img { cursor: zoom-out; }
+  .rt-panel { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+}
