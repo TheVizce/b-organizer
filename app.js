@@ -9,7 +9,8 @@
   // ---------- Schema (identisch zum Userscript) ----------
   // Charaktere: Geschlecht, Größe, Cup und die Bild-URL-Felder sind entfallen (Nov. 2026). Vorhandene Werte bleiben in den Daten,
   // alte Bild-URLs werden beim Laden zu den Bild-Links verschoben (migrateCharImgs).
-  const CHAR_FIELDS = ['Name', 'Full Name', 'AKA', 'Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance', 'Adult',
+  // „Adult“ (Volljährig laut Kanon) entfällt seit Nov. 2026 – Charaktere werden nur nach Design und Persönlichkeit bewertet; alte Werte bleiben in den Daten
+  const CHAR_FIELDS = ['Name', 'Full Name', 'AKA', 'Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance',
     'Hair color', 'Eye color', 'Body type', 'Voice Actor', 'Actress', 'Wiki URL', 'Reference Links'];
   const FIELDS = IS_CHARS ? CHAR_FIELDS : [
     'Name', 'AKA', 'Profile URL', 'Archive URL', 'Babe ID', 'Main Image URL',
@@ -24,14 +25,14 @@
   ];
   // Eigene Felder (werden vom Import nie überschrieben, außer der Import bringt selbst Werte mit)
   const OWN_FIELDS = ['Favorite', 'In Ranker', 'My Rating', 'Tags', 'Notes', 'Own Images', 'Own Image URLs', 'Cover',
-    'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'Score', 'My Rating (old)', 'Profile Deleted', 'Deleted Since', 'Cover Checked', 'Official Images', 'Scene Images', 'Fan Art', 'Primary Category', 'Image Folder', 'Cover Online', 'Cover Crop', 'Known'];
+    'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'Design Score', 'Score', 'My Rating (old)', 'Profile Deleted', 'Deleted Since', 'Cover Checked', 'Official Images', 'Scene Images', 'Fan Art', 'Primary Category', 'Image Folder', 'Cover Online', 'Cover Crop', 'Known'];
   const NO_CSV = new Set(['Own Images', 'Cover', 'Cover Online', 'Cover Crop']); // lokale Bilder gibt es nur im Browser
   const ALL_FIELDS = [...FIELDS, ...OWN_FIELDS];
 
   const GROUPS = IS_CHARS ? [
-    { title: 'Allgemein', fields: ['Name', 'Full Name', 'AKA', 'Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance', 'Adult'] },
+    { title: 'Allgemein', fields: ['Name', 'Full Name', 'AKA', 'Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance'] },
     { title: 'Aussehen', fields: ['Hair color', 'Eye color', 'Body type'] },
-    { title: 'Eigene Angaben', fields: ['Favorite', 'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Known', 'Sympathy Score', 'Score', 'Tags', 'Notes', 'Cover Checked'] },
+    { title: 'Eigene Angaben', fields: ['Favorite', 'Design Score', 'Known', 'Sympathy Score', 'Score', 'Tags', 'Notes', 'Cover Checked'] },
     { title: 'Darstellung', fields: ['Voice Actor', 'Actress'] },
     { title: 'Bilder', fields: ['Own Images', 'Own Image URLs', 'Image Folder'] },
     { title: 'Links', fields: ['Wiki URL', 'Reference Links'] }
@@ -53,7 +54,7 @@
     'Height': 'num', 'Weight': 'num', 'Global Rating': 'num', 'Votes': 'num', 'User Rating': 'num',
     'Rank': 'num', 'Highest Rank': 'num', 'Peakdays': 'num', 'Years active': 'num', 'Active till': 'num',
     'My Rating': 'num', 'My Rating (old)': 'num', 'Score': 'num',
-    'Face Score': 'score', 'Body Score': 'score', 'Hot Score': 'score', 'Cute Score': 'score', 'Sympathy Score': 'score',
+    'Face Score': 'score', 'Body Score': 'score', 'Hot Score': 'score', 'Cute Score': 'score', 'Sympathy Score': 'score', 'Design Score': 'score',
     'User Upload Image URLs': 'area', 'Own Image URLs': 'area', 'Gallery Links': 'area', 'Notes': 'area', 'Reference Links': 'area',
     // Charaktere
     'Medium': ['', 'Spiel', 'Anime', 'Manga', 'Comic', 'Cartoon', 'Serie', 'Film', 'Buch', 'Sonstiges'],
@@ -384,7 +385,12 @@
   // ---------- Bewertung nach Kategorien ----------
   // Gesamt = (2·Gesicht + 2·Body + max(Hot, Cute) + 0,1·min(Hot, Cute) + 1,5·Sympathie) / 6,5   (je 1–5)
   // 10er-Wert über scoreToTen (3 = typisch = 7 wie bisher auf Babepedia, ab 4,5 = 10, 1 = 1)
-  const SCORE_CATS = [
+  // Charaktere: nur Design (künstlerische Gestaltung) und Persönlichkeit (Feld „Sympathy Score“, mit erlebt / nur Eindruck).
+  // Kein Aussehen/Attraktivität – deshalb ohne Volljährig-Abfrage für alle Figuren bewertbar.
+  const SCORE_CATS = IS_CHARS ? [
+    { f: 'Design Score', label: 'Design', short: 'DES', hint: 'künstlerische Gestaltung: Outfit, Farben, Silhouette, Wiedererkennbarkeit', half: true, key: 'D' },
+    { f: 'Sympathy Score', label: 'Persönlichkeit', short: 'PER', vals: [1, 2, 2.5, 3, 4, 5], key: 'S' }
+  ] : [
     { f: 'Face Score', label: 'Gesicht', short: 'GES', hint: 'inkl. Haare', half: true, key: 'G' },
     { f: 'Body Score', label: 'Body', short: 'BOD', half: true, key: 'B' },
     { f: 'Hot Score', label: 'Hot', short: 'HOT', half: true, key: 'H' },
@@ -415,6 +421,12 @@
   const scoreToTen = (t) => Math.max(1, Math.min(10, t >= 3 ? 7 + (t - 3) * 2 : 7 - (3 - t) * 3));
   function scoreOf(e) {
     const g = (f) => { const n = num(e[f]); return n == null || n < 1 || n > 5 ? null : n; };
+    if (IS_CHARS) {   // Charaktere: Design und Persönlichkeit zu gleichen Teilen (Persönlichkeit leer = 2,5)
+      const D = g('Design Score'); if (D == null) return null;
+      const P = g('Sympathy Score') ?? SCORE_W.symDefault;
+      const total = (D + P) / 2;
+      return { total, ten: scoreToTen(total), symAssumed: g('Sympathy Score') == null };
+    }
     const F = g('Face Score'), B = g('Body Score'); let H = g('Hot Score'), C = g('Cute Score');
     if (F == null || B == null || (H == null && C == null)) return null;
     if (H == null) H = C; if (C == null) C = H;
@@ -492,7 +504,7 @@
   // Bei gelöschten Profilen ist die alte Babepedia-Note bedeutungslos (nicht mehr änderbar, oft nur Platzhalter) → ignorieren
   const siteRating = (e) => isTrue(e['Profile Deleted']) ? null : num(e['User Rating']);
   // Charaktere: Bewerten nur bei Figuren, die laut Kanon volljährig sind
-  const rateable = (e) => !IS_CHARS || v(e, 'Adult') === 'ja';
+  const rateable = (e) => true;   // Charaktere: seit Design/Persönlichkeit ohne Volljährig-Abfrage
   function adultAskHTML(e) {
     const a = v(e, 'Adult');
     return `<div class="adult-ask"><p><b>Volljährig laut Kanon?</b> <span class="muted">Die Kategorien-Bewertung (Gesicht, Body, Hot/Cute …) gibt es nur für erwachsene Figuren.</span></p>
@@ -2043,7 +2055,7 @@
 
   const collator = new Intl.Collator('de');
   // Felder, die auch der Image Ranker nutzt – Filter „Fehlende Werte“
-  const CORE_FIELDS = IS_CHARS ? [['Universe', 'Universum'], ['Medium', 'Medium'], ['Style', 'Stil'], ['Species', 'Spezies'], ['Hair color', 'Haarfarbe'], ['Adult', 'Volljährig'], ['__img', 'Bild']]
+  const CORE_FIELDS = IS_CHARS ? [['Universe', 'Universum'], ['Medium', 'Medium'], ['Style', 'Stil'], ['Species', 'Spezies'], ['Hair color', 'Haarfarbe'], ['__img', 'Bild']]
     : [['Professions', 'Profession'], ['Nationality', 'Nationality'], ['Hair color', 'Hair Color'], ['Ethnicity', 'Ethnicity'], ['Born', 'Born'], ['Bra/Cup', 'Bra/Cup'], ['__img', 'Bild']];
   const isMissing = (e, f) => {
     if (f === '__img') return imgState(e) === 'none';
@@ -2061,7 +2073,6 @@
     { k: 'known', label: 'Sympathie-Basis offen', hint: 'bewertet, aber „erlebt / nur Eindruck“ fehlt', test: e => rateable(e) && !knownOf(e) && SCORE_CATS.some(c => num(v(e, c.f)) != null) },
     { k: 'unkimp', label: 'Nur Eindruck, noch nicht eingeschätzt', hint: 'Sympathie nach Eindruck: wirkt eher sympathisch / durchschnittlich / eher unsympathisch', test: e => rateable(e) && knownOf(e) === 'nein' && num(v(e, 'Sympathy Score')) == null },
     { k: 'quick', label: 'Schnell angelegt – noch ausfüllen', hint: 'bis du den Eintrag einmal über „Bearbeiten“ speicherst', chars: true, test: e => !!e._quick },
-    { k: 'adult', label: 'Volljährig ungeklärt', chars: true, test: e => v(e, 'Adult') !== 'ja' && v(e, 'Adult') !== 'nein' },
     { k: 'kind', label: 'Bilder mit unklarer Bildart', chars: true, test: e => images(e).some(u => imgKind(e, u) === 'unk') },
     { k: 'pending', label: 'Babepedia-Update offen', bp: true, test: e => pendingUpdates.some(p => p.id === e._id) },
     { k: 'bpvote', label: 'Babepedia-Note nicht angeglichen', hint: 'weicht von der Tool-Note ab oder fehlt (Profil vorhanden)', bp: true, test: e => { const st = ratingDiff(e).state; return st === 'diff' || (st === 'mine-only' && profileStatus(e) === 'ok'); } },
@@ -2285,15 +2296,15 @@
     'Own Images': 'Eigene Bilder', 'Own Image URLs': 'Eigene Bild-Links', 'Main Image URL': 'Hauptbild', 'Image 2 URL': 'Bild 2', 'Image 3 URL': 'Bild 3', 'Image 4 URL': 'Bild 4',
     'User Upload Image URLs': 'Nutzer-Bilder (Babepedia)', 'Gallery Links': 'Galerien', 'Primary Category': 'Hauptbereich',
     'Global Rating': 'Babepedia Ø', 'User Rating': 'Meine Babepedia-Note', 'Score': 'Tool-Note', 'My Rating': 'Tool-Note (gerundet)',
-    'My Rating (old)': 'Alte eigene Note', 'Face Score': 'Gesicht', 'Body Score': 'Body', 'Hot Score': 'Hot', 'Cute Score': 'Cute', 'Sympathy Score': 'Sympathie', 'Known': 'Sympathie-Basis',
+    'My Rating (old)': 'Alte eigene Note', 'Face Score': 'Gesicht', 'Body Score': 'Body', 'Hot Score': 'Hot', 'Cute Score': 'Cute', 'Sympathy Score': IS_CHARS ? 'Persönlichkeit' : 'Sympathie', 'Design Score': 'Design', 'Known': IS_CHARS ? 'Persönlichkeit-Basis' : 'Sympathie-Basis',
     '__cats': 'Kategorien kompakt (G B H C S)', 'Profile Deleted': 'Babepedia-Profil gelöscht', 'Scraped At': 'Zuletzt von Babepedia geholt', 'Deleted Since': 'Gelöscht festgestellt am', '__status': 'Profil-Status', 'Cover Checked': 'Kachelbild geprüft', 'Cover Online': 'Online-Ersatz fürs Kachelbild', 'Cover Crop': 'Bildausschnitt fürs Kachelbild', 'Own Image URLs': 'Eigene Bild-Links',
     'Full Name': 'Voller Name', 'Universe': 'Universum', 'Origin': 'Ursprünglich (Titel)', 'Medium': 'Medium', 'Style': 'Stil', 'Species': 'Spezies',
     'Role': 'Rolle', 'First Appearance': 'Erstauftritt', 'Official Images': 'Offizielle Artworks', 'Scene Images': 'Szenenbilder', 'Fan Art': 'Fan-Artworks', 'Adult': 'Volljährig (Kanon)', 'Voice Actor': 'Sprecherin', 'Actress': 'Darstellerin', 'Wiki URL': 'Wiki-Link', 'Reference Links': 'Referenz-Links'
   };
   if (IS_CHARS) Object.assign(FIELD_LABELS, { 'Hair color': 'Haarfarbe', 'Eye color': 'Augenfarbe', 'Body type': 'Figur', 'Bra/Cup': 'Cup', 'Height': 'Größe', 'Notes': 'Notizen', 'Favorite': 'Favorit', 'Main Image URL': 'Hauptbild-URL' });
   const lab = (f) => FIELD_LABELS[f] || f;
-  const CARD_FIELD_CHOICES = IS_CHARS ? ['Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance', 'Hair color', 'Eye color', 'Body type', 'Adult',
-    'Voice Actor', 'Actress', 'AKA', 'Tags', 'Cover Checked', 'Score', '__cats', 'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score'] : ['Cover Checked', 'Nationality', 'Alter', 'Geburtsjahr', 'Height', 'Weight', 'Measurements', 'Bra/Cup', 'Cup-Gruppe', 'Boobs', 'Hair color', 'Eye color', 'Body type',
+  const CARD_FIELD_CHOICES = IS_CHARS ? ['Universe', 'Origin', 'Medium', 'Style', 'Species', 'Role', 'First Appearance', 'Hair color', 'Eye color', 'Body type',
+    'Voice Actor', 'Actress', 'AKA', 'Tags', 'Cover Checked', 'Score', '__cats', 'Design Score', 'Sympathy Score'] : ['Cover Checked', 'Nationality', 'Alter', 'Geburtsjahr', 'Height', 'Weight', 'Measurements', 'Bra/Cup', 'Cup-Gruppe', 'Boobs', 'Hair color', 'Eye color', 'Body type',
     'Ethnicity', 'Professions', 'Profession Category', 'Birthplace', 'Born', 'Years active', 'Tattoos', 'Piercings', 'Sexuality', 'AKA', 'Tags',
     'Score', '__cats', 'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'User Rating', 'Global Rating', 'Votes', 'Rank', 'Highest Rank', 'Babe ID', 'Scraped At'];
   const CARD_BADGES = IS_CHARS ? [['rating', '♥ Tool-Note'], ['ranker', '🏆 Ranker-Tier'], ['fut', '🃏 Kategorien als Karte (Tool-Note + Werte)'], ['cover', '✓ Ecke „Kachelbild geprüft“']]
@@ -2303,8 +2314,8 @@
     ['f-rating', 'Noten'], ['f-ranker', 'Ranker'], ['f-missing', 'Fehlende Werte'], ['f-todo', 'Zu erledigen'], ['f-fav', 'nur Favoriten']]
     : [['f-nationality', 'Nationalität'], ['f-cat', 'Bereich'], ['f-hair', 'Haarfarbe'], ['f-eyes', 'Augenfarbe'], ['f-body', 'Figur'],
     ['f-active', 'Aktiv'], ['f-rating', 'Noten'], ['f-ranker', 'Ranker'], ['f-missing', 'Fehlende Werte'], ['f-status', 'Profil-Status'], ['f-todo', 'Zu erledigen'], ['f-fav', 'nur Favoriten']];
-  const EXTRA_FILTER_CHOICES = IS_CHARS ? ['Known', 'Cover Checked', 'Origin', 'Role', 'Adult', 'Eye color', 'Body type', 'Erster Auftritt (Jahrzehnt)', 'Voice Actor', 'Actress', 'Tags', 'Favorite',
-    'Score', 'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score'] : ['Cover Checked', 'Ethnicity', 'Sexuality', 'Professions', 'Geburtsland', 'Geburtsjahrzehnt', 'Altersgruppe', 'Größenklasse', 'Gewichtsklasse', 'Cup-Gruppe', 'Boobs', 'Tattoos', 'Piercings',
+  const EXTRA_FILTER_CHOICES = IS_CHARS ? ['Known', 'Cover Checked', 'Origin', 'Role', 'Eye color', 'Body type', 'Erster Auftritt (Jahrzehnt)', 'Voice Actor', 'Actress', 'Tags', 'Favorite',
+    'Score', 'Design Score', 'Sympathy Score'] : ['Cover Checked', 'Ethnicity', 'Sexuality', 'Professions', 'Geburtsland', 'Geburtsjahrzehnt', 'Altersgruppe', 'Größenklasse', 'Gewichtsklasse', 'Cup-Gruppe', 'Boobs', 'Tattoos', 'Piercings',
     'Karrierestart', 'Tags', 'Score', 'User Rating', 'Babepedia-Ø (grob)', 'Known', 'Exact Birthdate', 'Favorite',
     'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score'];
   const MULTI_FIELDS = new Set(['Professions', 'Tags', 'AKA']);
@@ -2726,7 +2737,7 @@
   // Suche mit Feldangaben: nat:schweiz  cup>=d  note>=7  -tag:blond  (Rest: freie Wörter, „-wort“ = ohne)
   const SEARCH_KEYS = IS_CHARS
     ? { name: 'Name', uni: 'Universe', universum: 'Universe', medium: 'Medium', stil: 'Style', spezies: 'Species', rolle: 'Role', herkunft: 'Origin', haar: 'Hair color', augen: 'Eye color', figur: 'Body type',
-        tag: 'Tags', tags: 'Tags', notiz: 'Notes', sprecherin: 'Voice Actor', bekannt: 'Known', basis: 'Known', note: 'Score', gesicht: 'Face Score', body: 'Body Score', hot: 'Hot Score', cute: 'Cute Score', sym: 'Sympathy Score', jahr: 'First Appearance' }
+        tag: 'Tags', tags: 'Tags', notiz: 'Notes', sprecherin: 'Voice Actor', bekannt: 'Known', basis: 'Known', note: 'Score', design: 'Design Score', persönlichkeit: 'Sympathy Score', per: 'Sympathy Score', sym: 'Sympathy Score', jahr: 'First Appearance' }
     : { name: 'Name', nat: 'Nationality', land: 'Nationality', haar: 'Hair color', augen: 'Eye color', figur: 'Body type', cup: 'Bra/Cup', größe: 'Height', groesse: 'Height', gr: 'Height', gewicht: 'Weight',
         alter: 'Alter', jahr: 'Geburtsjahr', note: 'Score', gesicht: 'Face Score', body: 'Body Score', hot: 'Hot Score', cute: 'Cute Score', sym: 'Sympathy Score', bp: 'Global Rating', rang: 'Rank',
         tag: 'Tags', tags: 'Tags', beruf: 'Professions', bereich: 'Profession Category', notiz: 'Notes', ethnie: 'Ethnicity', ort: 'Birthplace', tattoo: 'Tattoos', piercing: 'Piercings', bekannt: 'Known', basis: 'Known' };
@@ -2941,7 +2952,7 @@
   let statRefs = [];              // Klickziele der aktuellen Statistik
   const STAT_CATS = IS_CHARS ? [
     ['Universe', 'Universum'], ['Origin', 'Ursprünglich (Titel)'], ['Medium', 'Medium'], ['Style', 'Stil'], ['Species', 'Spezies'], ['Role', 'Rolle'],
-    ['Adult', 'Volljährig (Kanon)'], ['Hair color', 'Haarfarbe'], ['Eye color', 'Augenfarbe'], ['Body type', 'Figur'], ['Voice Actor', 'Sprecherin'],
+    ['Hair color', 'Haarfarbe'], ['Eye color', 'Augenfarbe'], ['Body type', 'Figur'], ['Voice Actor', 'Sprecherin'],
     ['Favorite', 'Favorit'], ['Tags', 'Tags']] : [
     ['Nationality', 'Nationalität'], ['__primary', 'Hauptbereich'], ['Profession Category', 'Bereich'], ['Professions', 'Professions'], ['Hair color', 'Haarfarbe'], ['Eye color', 'Augenfarbe'],
     ['Body type', 'Figur'], ['Ethnicity', 'Ethnicity'], ['Bra/Cup', 'Cup'], ['Cup-Gruppe', 'Cup-Gruppe'], ['Boobs', 'Boobs'], ['Sexuality', 'Sexuality'], ['Tattoos', 'Tattoos'],
@@ -3210,8 +3221,6 @@
       tile(`${fav} <small>${pct(fav)}</small>`, 'Favoriten', e => isTrue(e.Favorite), 'Favorit'),
       tile(`${rk} <small>${pct(rk)}</small>`, 'im Image Ranker', e => !!e._ranker, 'im Ranker'),
       tile(String(new Set(list.map(e => v(e, 'Universe')).filter(Boolean)).size), 'Universen'),
-      tile(`${list.filter(e => v(e, 'Adult') === 'ja').length}`, 'volljährig (bewertbar)', e => v(e, 'Adult') === 'ja', 'volljährig'),
-      tile(`${list.filter(e => !v(e, 'Adult')).length}`, 'Volljährigkeit offen', e => !v(e, 'Adult'), 'Volljährigkeit offen'),
       tile(f1(mean(mr), 1), `Tool-Note im Mittel · ${mr.length} bewertet`, e => hasScore(e), 'Tool-Note vorhanden'),
     ].join('') : [
       tile(total.toLocaleString('de-DE'), total === entries.length ? 'Einträge' : `von ${entries.length} Einträgen (gefiltert)`),
@@ -3277,7 +3286,7 @@
       html: `<span class="badge rk-tier" style="--rk:${rkColor(t)}">${esc(t)}</span>`, test: e => e._ranker && e._ranker.tier === t }));
 
     // Vollständigkeit
-    const COMPLETE = IS_CHARS ? ['Main Image URL', 'Universe', 'Medium', 'Style', 'Species', 'Hair color', 'Eye color', 'Adult', 'My Rating'] : ['Main Image URL', 'Born', 'Nationality', 'Professions', 'Hair color', 'Eye color', 'Height', 'Weight', 'Measurements', 'Bra/Cup', 'Body type', 'Ethnicity', 'Babe ID', 'My Rating'];
+    const COMPLETE = IS_CHARS ? ['Main Image URL', 'Universe', 'Medium', 'Style', 'Species', 'Hair color', 'Eye color', 'My Rating'] : ['Main Image URL', 'Born', 'Nationality', 'Professions', 'Hair color', 'Eye color', 'Height', 'Weight', 'Measurements', 'Bra/Cup', 'Body type', 'Ethnicity', 'Babe ID', 'My Rating'];
     const compRows = COMPLETE.map(f => {
       const n = list.filter(e => f === 'Main Image URL' ? imgState(e) !== 'none' : fieldValues(e, f).length).length;
       const L = f === 'Main Image URL' ? 'Bild' : f === 'My Rating' ? 'Tool-Note' : lab(f);
@@ -3298,7 +3307,7 @@
       ${group('props', 'Eigenschaft ↔ Tool-Note', [propStatsHTML(list)])}
       ${group('origin', 'Herkunft', [catBy['Universe'], catBy['Medium'], catBy['Style'], catBy['Origin'], catBy['Species'], catBy['Role'], catBy['Voice Actor']])}
       ${group('look', 'Aussehen', [catBy['Hair color'], catBy['Eye color'], catBy['Body type']])}
-      ${group('data', 'Sammlung & Daten', [catBy['Adult'], catBy['Favorite'], catBy['Tags'], statSection('Ausgefüllt (Klick = wo es fehlt)', compRows, total, 0, { limit: 20 })])}` : `
+      ${group('data', 'Sammlung & Daten', [catBy['Favorite'], catBy['Tags'], statSection('Ausgefüllt (Klick = wo es fehlt)', compRows, total, 0, { limit: 20 })])}` : `
       ${group('rating', 'Bewertungen', [
         scoreMatrixHTML(list),
         hist('Score', { span: true, unit: 'bewertet' }),
@@ -3427,7 +3436,7 @@
   }
   function scoreSummary(e) {
     const s = scoreOf(e);
-    if (!s) return `<div class="sc-sum muted">Gesicht, Body und Hot oder Cute bewerten – dann wird die Tool-Note berechnet.</div>`;
+    if (!s) return `<div class="sc-sum muted">${IS_CHARS ? 'Design bewerten (Persönlichkeit optional, leer zählt als 2,5)' : 'Gesicht, Body und Hot oder Cute bewerten'} – dann wird die Tool-Note berechnet.</div>`;
     const site = num(e['User Rating']), old = num(e['My Rating (old)']);
     const r = Math.round(s.ten);
     if (IS_CHARS) return `<div class="sc-sum"><span class="muted">Tool-Note</span> <b class="sc-ten">${s.ten.toFixed(1).replace('.', ',')}</b> <span class="muted">/ 10 · Kategorien-Schnitt ${s.total.toFixed(2).replace('.', ',')} / 5${s.symAssumed ? ' · Sympathie nicht gesetzt (2,5)' : ''} · gerundet ${r}</span></div>`;
@@ -4668,7 +4677,7 @@
   let rater = null;
   function openRater() {
     const onlyOpen = ui.raterOnlyOpen !== false;
-    const ids = shown.filter(e => (!onlyOpen || !hasScore(e)) && !(IS_CHARS && v(e, 'Adult') === 'nein')).map(e => e._id);
+    const ids = shown.filter(e => !onlyOpen || !hasScore(e)).map(e => e._id);
     if (!ids.length) { toast(onlyOpen ? 'In der aktuellen Liste ist schon alles nach Kategorien bewertet.' : 'Keine Einträge in der Liste.'); return; }
     const el = document.createElement('div');
     el.className = 'rater' + (ui.raterBig ? ' rt-big' : '');
@@ -6077,7 +6086,7 @@
 
   // Felder, die als Ranker-Eigenschaften in Frage kommen, mit vorgeschlagenem Typ
   const RK_MULTI = new Set(['Professions', 'Profession Category', 'Tags', 'AKA']);
-  const RK_FIELDS = [...GROUPS[0].fields, ...GROUPS[1].fields, 'My Rating', 'Score', 'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'Favorite', 'Tags', ...(IS_CHARS ? [] : ['Global Rating', 'User Rating', 'Alter'])]
+  const RK_FIELDS = [...GROUPS[0].fields, ...GROUPS[1].fields, 'My Rating', 'Score', ...SCORE_CATS.map(c => c.f), 'Favorite', 'Tags', ...(IS_CHARS ? [] : ['Global Rating', 'User Rating', 'Alter'])]
     .filter((f, i, a) => a.indexOf(f) === i && !['Name', 'Exact Birthdate'].includes(f))
     .flatMap(f => f === 'Born' ? ['Born', 'Geburtsjahr'] : f === 'Bra/Cup' && !IS_CHARS ? ['Bra/Cup', 'Cup-Gruppe'] : [f]);      // „Geburtsjahr“ = nur die Jahreszahl aus Born
   const RK_NUMBERS = new Set(['Alter', 'Geburtsjahr']);
