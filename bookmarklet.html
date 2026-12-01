@@ -74,10 +74,13 @@
       document.getElementById('bpbm-x').onclick = function () { box.remove(); };
       if (!ok) return;
       document.getElementById('bpbm-go').onclick = function () {
-        var html = document.documentElement.outerHTML, url = location.href, w = window.open('__ORG__#bparchive', '_blank');
+        var html = document.documentElement.outerHTML, url = location.href;
+        /* Das Archiv schreibt Adressen in window.open auf sich selbst um – deshalb erst ein leeres Fenster öffnen und dann dorthin wechseln */
+        var w = window.open('', '_blank');
         if (!w) { alert('Bitte Pop-ups für web.archive.org erlauben.'); return; }
+        try { w.location.replace('__ORG__#bparchive'); } catch (e) { w.location.href = '__ORG__#bparchive'; }
         var n = 0, done = false, t = setInterval(function () { if (done || ++n > 40) { clearInterval(t); return; } try { w.postMessage({ type: 'BP_BM_HTML', html: html, url: url }, 'https://thevizce.github.io'); } catch (e) {} }, 500);
-        window.addEventListener('message', function (e) { if (e.origin === 'https://thevizce.github.io' && e.data && e.data.type === 'BP_BM_HTML_ACK') { done = true; box.querySelector('div').textContent = '✓ An den Organizer übergeben.'; } });
+        window.addEventListener('message', function (e) { var d = e.data && e.data.message ? e.data.message : e.data; if (d && d.type === 'BP_BM_HTML_ACK') { done = true; box.querySelector('div').textContent = '✓ An den Organizer übergeben.'; } });
       };
       return;
     }

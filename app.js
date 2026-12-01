@@ -6609,12 +6609,14 @@
     toast('Warte auf das Profil von der Archiv-Seite …');
     const timer = setTimeout(() => { if (archiveWaiting) { archiveWaiting = false; window.removeEventListener('message', onMsg); toast('Von der Archiv-Seite kam nichts an – dort nochmal „Im Organizer übernehmen“ antippen.', 'err'); } }, 20000);
     async function onMsg(ev) {
-      if (ev.origin !== 'https://web.archive.org' || !ev.data || ev.data.type !== 'BP_BM_HTML' || typeof ev.data.html !== 'string') return;
+      // Das Archiv (wombat.js) verpackt Nachrichten teils als { message: … }
+      const d = ev.data && ev.data.message && ev.data.message.type ? ev.data.message : ev.data;
+      if (ev.origin !== 'https://web.archive.org' || !d || d.type !== 'BP_BM_HTML' || typeof d.html !== 'string') return;
       try { ev.source && ev.source.postMessage({ type: 'BP_BM_HTML_ACK' }, ev.origin); } catch {}
       window.removeEventListener('message', onMsg); clearTimeout(timer); archiveWaiting = false;
       try {
-        const parse = await loadParser(String(ev.data.url || ''));
-        const item = await parse(ev.data.html);
+        const parse = await loadParser(String(d.url || ''));
+        const item = await parse(d.html);
         if (!item || !item.Name) throw new Error('auf der Archiv-Seite wurde kein Profil gefunden (evtl. älteres Seitenlayout)');
         const r = await withImportLock(() => importItems([item]));
         toast(`Aus dem Archiv übernommen: ${r.added ? 'neu angelegt' : r.updated ? 'bekannter Eintrag aktualisiert' : 'übernommen'}${r.pending ? ' (Änderungen zum Prüfen)' : ''}.`, 'ok');
