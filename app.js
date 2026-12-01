@@ -25,8 +25,8 @@
   ];
   // Eigene Felder (werden vom Import nie überschrieben, außer der Import bringt selbst Werte mit)
   const OWN_FIELDS = ['Favorite', 'In Ranker', 'My Rating', 'Tags', 'Notes', 'Own Images', 'Own Image URLs', 'Cover',
-    'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'Design Score', 'Score', 'My Rating (old)', 'Profile Deleted', 'Deleted Since', 'Cover Checked', 'Official Images', 'Scene Images', 'Fan Art', 'Primary Category', 'Image Folder', 'Cover Online', 'Cover Crop', 'Known'];
-  const NO_CSV = new Set(['Own Images', 'Cover', 'Cover Online', 'Cover Crop']); // lokale Bilder gibt es nur im Browser
+    'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score', 'Design Score', 'Score', 'My Rating (old)', 'Profile Deleted', 'Deleted Since', 'Cover Checked', 'Official Images', 'Scene Images', 'Fan Art', 'Primary Category', 'Image Folder', 'Cover Online', 'Cover Crop', 'Known', 'Estimates'];
+  const NO_CSV = new Set(['Own Images', 'Cover', 'Cover Online', 'Cover Crop', 'Estimates']); // lokale Bilder gibt es nur im Browser
   const ALL_FIELDS = [...FIELDS, ...OWN_FIELDS];
 
   const GROUPS = IS_CHARS ? [
@@ -2070,6 +2070,7 @@
     { k: 'score', label: 'Tool-Note nicht vergeben', test: e => rateable(e) && !hasScore(e) },
     { k: 'primary', label: 'Hauptbereich nicht bestätigt', hint: 'mehrere Bereiche, Hauptbereich automatisch', bp: true, test: e => catList(e).length > 1 && !(primaryCat(e) || {}).manual },
     { k: 'missing', label: 'Werte fehlen', hint: () => CORE_FIELDS.filter(([f]) => f !== '__img').map(([, l]) => l).join(', '), test: e => CORE_FIELDS.some(([f]) => f !== '__img' && isMissing(e, f)) },
+    { k: 'estcup', label: 'Cup fehlt (weder Wert noch Schätzung)', hint: 'in der Detailansicht unter „fehlt“ grob schätzen', bp: true, test: e => !cupGroup(e) && !estOf(e, 'Cup-Gruppe') },
     { k: 'known', label: 'Sympathie-Basis offen', hint: 'bewertet, aber „erlebt / nur Eindruck“ fehlt', test: e => rateable(e) && !knownOf(e) && SCORE_CATS.some(c => num(v(e, c.f)) != null) },
     { k: 'unkimp', label: 'Nur Eindruck, noch nicht eingeschätzt', hint: 'Sympathie nach Eindruck: wirkt eher sympathisch / durchschnittlich / eher unsympathisch', test: e => rateable(e) && knownOf(e) === 'nein' && num(v(e, 'Sympathy Score')) == null },
     { k: 'quick', label: 'Schnell angelegt – noch ausfüllen', hint: 'bis du den Eintrag einmal über „Bearbeiten“ speicherst', chars: true, test: e => !!e._quick },
@@ -2205,8 +2206,9 @@
       if (act && String(v(e, 'Active') || 'false') !== act) return false;
       for (const [f, val] of Object.entries(fv)) {
         if (!val) continue;
-        if (MAIN_ORDER[f] && /^__(ge|le|rg):/.test(val)) { if (!rangeTest(val, v(e, f), MAIN_ORDER[f])) return false; continue; }
-        if (f === 'Nationality' ? !natNames(e).some(n => deNat(n) === val) : v(e, f) !== val) return false;
+        const ev = v(e, f) || (EST_DEFS[f] && useEst() ? estOf(e, f) : '');
+        if (MAIN_ORDER[f] && /^__(ge|le|rg):/.test(val)) { if (!rangeTest(val, ev, MAIN_ORDER[f])) return false; continue; }
+        if (f === 'Nationality' ? !natNames(e).some(n => deNat(n) === val) : ev !== val) return false;
       }
       for (const c of conds) if (searchCond(e, c) === c.neg) return false;
       if (terms.length) {
@@ -2284,6 +2286,32 @@
     'Geburtsland': { src: 'Birthplace', of: e => { const bp = v(e, 'Birthplace'); if (!bp || bp.toLowerCase() === 'n/a') return ''; const last = bp.split(',').pop().trim(); return last ? (COUNTRY_ALIAS[last.toLowerCase()] || last) : ''; } },
   };
   const GROUP_FOR_SRC = Object.fromEntries(Object.entries(GROUPED).map(([k, g]) => [g.src, k]));
+
+  // ---------- Schätzungen (nur Personen): grobe Werte, wo echte fehlen – immer als „≈ geschätzt“ gekennzeichnet ----------
+  // Gespeichert im Feld „Estimates“: „Cup-Gruppe: Groß (DD–F); Hair color: Blonde“. Echte Werte haben immer Vorrang.
+  const EST_DEFS = IS_CHARS ? {} : {
+    'Cup-Gruppe': { label: 'Cup', real: e => cupGroup(e), opts: () => CUP_GROUPS },
+    'Größenklasse': { label: 'Größe', real: e => GROUPED['Größenklasse'].of(e), opts: () => GROUPED['Größenklasse'].order },
+    'Gewichtsklasse': { label: 'Gewicht', real: e => GROUPED['Gewichtsklasse'].of(e), opts: () => GROUPED['Gewichtsklasse'].order },
+    'Altersgruppe': { label: 'Alter', real: e => GROUPED['Altersgruppe'].of(e), opts: () => GROUPED['Altersgruppe'].order.filter(x => x !== 'unter 18') },
+    'Body type': { label: 'Figur', real: e => v(e, 'Body type'), opts: () => BODY_ORDER.filter(x => entries.some(y => v(y, 'Body type') === x)) },
+    'Boobs': { label: 'Natürlich/operiert', real: e => v(e, 'Boobs'), opts: () => [...new Set(entries.map(y => v(y, 'Boobs')).filter(Boolean))].sort() },
+    'Hair color': { label: 'Haarfarbe', real: e => v(e, 'Hair color'), opts: () => { const c = new Map(); entries.forEach(y => { const h = v(y, 'Hair color'); if (h) c.set(h, (c.get(h) || 0) + 1); }); return [...c].sort((a, b) => b[1] - a[1]).slice(0, 12).map(x => x[0]); } },
+  };
+  function estMap(e) {
+    const m = {}; for (const part of String((e && e.Estimates) || '').split(';')) { const i = part.indexOf(':'); if (i > 0) { const k = part.slice(0, i).trim(), x = part.slice(i + 1).trim(); if (k && x && EST_DEFS[k]) m[k] = x; } }
+    return m;
+  }
+  function setEst(e, k, val) {
+    const m = estMap(e), before = e.Estimates || '';
+    if (val) m[k] = val; else delete m[k];
+    e.Estimates = Object.entries(m).map(([a, b]) => `${a}: ${b}`).join('; ');
+    if (before !== e.Estimates) { pushUndo(e._id, 'Estimates', before, e.Estimates); e._updated = Date.now(); }
+  }
+  // Schätzung nur, wenn es keinen echten Wert gibt
+  const estOf = (e, k) => EST_DEFS[k] && !EST_DEFS[k].real(e) ? (estMap(e)[k] || '') : '';
+  const useEst = () => !IS_CHARS && ui.useEst !== false;
+  let estOpen = null;   // Detailansicht: welche Eigenschaft gerade geschätzt wird
   // Anzeige-Namen (die Feldnamen in den Daten bleiben englisch)
   const FIELD_LABELS = {
     'Image Folder': 'Bilder-Ordner (PC)',
@@ -2297,7 +2325,7 @@
     'User Upload Image URLs': 'Nutzer-Bilder (Babepedia)', 'Gallery Links': 'Galerien', 'Primary Category': 'Hauptbereich',
     'Global Rating': 'Babepedia Ø', 'User Rating': 'Meine Babepedia-Note', 'Score': 'Tool-Note', 'My Rating': 'Tool-Note (gerundet)',
     'My Rating (old)': 'Alte eigene Note', 'Face Score': 'Gesicht', 'Body Score': 'Body', 'Hot Score': 'Hot', 'Cute Score': 'Cute', 'Sympathy Score': IS_CHARS ? 'Persönlichkeit' : 'Sympathie', 'Design Score': 'Design', 'Known': IS_CHARS ? 'Persönlichkeit-Basis' : 'Sympathie-Basis',
-    '__cats': 'Kategorien kompakt (G B H C S)', 'Profile Deleted': 'Babepedia-Profil gelöscht', 'Scraped At': 'Zuletzt von Babepedia geholt', 'Deleted Since': 'Gelöscht festgestellt am', '__status': 'Profil-Status', 'Cover Checked': 'Kachelbild geprüft', 'Cover Online': 'Online-Ersatz fürs Kachelbild', 'Cover Crop': 'Bildausschnitt fürs Kachelbild', 'Own Image URLs': 'Eigene Bild-Links',
+    '__cats': 'Kategorien kompakt (G B H C S)', 'Profile Deleted': 'Babepedia-Profil gelöscht', 'Scraped At': 'Zuletzt von Babepedia geholt', 'Deleted Since': 'Gelöscht festgestellt am', '__status': 'Profil-Status', 'Cover Checked': 'Kachelbild geprüft', 'Cover Online': 'Online-Ersatz fürs Kachelbild', 'Estimates': 'Schätzungen', 'Cover Crop': 'Bildausschnitt fürs Kachelbild', 'Own Image URLs': 'Eigene Bild-Links',
     'Full Name': 'Voller Name', 'Universe': 'Universum', 'Origin': 'Ursprünglich (Titel)', 'Medium': 'Medium', 'Style': 'Stil', 'Species': 'Spezies',
     'Role': 'Rolle', 'First Appearance': 'Erstauftritt', 'Official Images': 'Offizielle Artworks', 'Scene Images': 'Szenenbilder', 'Fan Art': 'Fan-Artworks', 'Adult': 'Volljährig (Kanon)', 'Voice Actor': 'Sprecherin', 'Actress': 'Darstellerin', 'Wiki URL': 'Wiki-Link', 'Reference Links': 'Referenz-Links'
   };
@@ -2346,7 +2374,8 @@
   function cardValue(e, f) {
     if (f === 'Alter') { const a = age(e); return a == null ? '' : `${a} J.`; }
     if (f === 'Geburtsjahr') return fieldValues(e, f)[0] || '';
-    if (f === 'Cup-Gruppe') { const g = cupGroup(e); return g ? `Oberweite ${cupGroupShort(g).toLowerCase()}` : ''; }
+    if (f === 'Cup-Gruppe') { const g = cupGroup(e) || estOf(e, 'Cup-Gruppe'); return g ? `${cupGroup(e) ? '' : '≈ '}Oberweite ${cupGroupShort(g).toLowerCase()}` : ''; }
+    if (EST_DEFS[f] && !v(e, f) && estOf(e, f)) return `≈ ${deVal(f, estOf(e, f))}`;
     if (f === 'Born') return fmtDate(v(e, 'Born'), isTrue(e['Exact Birthdate']));
     if (f === 'Scraped At') return v(e, f) ? '🔁 ' + fmtDate(v(e, f), true) : '';
     if (f === 'Nationality') return natDisplay(e);
@@ -2381,7 +2410,8 @@
   const XF_BUCKET = { 'Score': 1, 'Global Rating': 2 };
   function xfValues(e, f) {
     if (f === 'Cover Checked') { const st = coverState(e); return [st === 'ok' ? 'ja' : st === 'alt' ? 'ja – eigenes Bild auf anderem Gerät, hier Online-Ersatz' : st === 'elsewhere' ? 'ja – eigenes Bild auf anderem Gerät' : st === 'doubt' ? 'neu prüfen – Bild weg oder geändert' : 'nein']; }
-    const vals = fieldValues(e, f);
+    let vals = fieldValues(e, f);
+    if (!vals.length && EST_DEFS[f] && useEst()) { const x = estOf(e, f); if (x) vals = [x]; }
     if (!(f in XF_BUCKET) || !vals.length) return vals;
     const x = num(vals[0]); if (x == null) return vals;
     const n = Math.floor(x + 1e-9), d = XF_BUCKET[f];
@@ -2392,7 +2422,8 @@
     for (const k of Object.keys(xfVals)) if (!ui.extraFilters.includes(k)) delete xfVals[k];
     box.innerHTML = ui.extraFilters.map(f => {
       const counts = new Map(); let empty = 0;
-      for (const e of entries) { const vals = xfValues(e, f); if (!vals.length) empty++; vals.forEach(x => counts.set(x, (counts.get(x) || 0) + 1)); }
+      const estN = new Map();
+      for (const e of entries) { const vals = xfValues(e, f); if (!vals.length) empty++; vals.forEach(x => counts.set(x, (counts.get(x) || 0) + 1)); if (EST_DEFS[f] && useEst() && !fieldValues(e, f).length && vals.length) estN.set(vals[0], (estN.get(vals[0]) || 0) + 1); }
       const isNum = ['Alter', 'Geburtsjahr', 'Height', 'Weight', 'My Rating', 'User Rating', 'Score', 'Global Rating'].includes(f) || / Score$/.test(f);
       const ord = (GROUPED[f] && GROUPED[f].order) || MAIN_ORDER[f];
       const keys = [...counts.keys()].sort((a, b) => ord ? ord.indexOf(a) - ord.indexOf(b) : isNum ? (num(a) - num(b)) : a.localeCompare(b, 'de'));
@@ -2418,8 +2449,8 @@
         range = `<optgroup label="Bereich">${rgOpt}<option value="__rgpick">zwischen …</option></optgroup><optgroup label="mindestens">${keys.slice(1).map((k, i) => o('__ge:', k, ge[i + 1], '≥')).join('')}</optgroup>`
           + `<optgroup label="höchstens">${keys.slice(0, -1).map((k, i) => o('__le:', k, le[i], '≤')).join('')}</optgroup>`;
       }
-      return `<select data-xf="${esc(f)}" title="${esc(lab(f))}"><option value="">${esc(lab(f))}: alle</option>${empty ? `<option value="__empty" ${cur === '__empty' ? 'selected' : ''}>${esc(lab(f))}: (leer) – ${empty}</option>` : ''}${range}${ordered ? '<optgroup label="genau">' : ''}${keys.map(k => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(deVal(f, k))} (${counts.get(k)})</option>`).join('')}${ordered ? '</optgroup>' : ''}</select>`;
-    }).join('');
+      return `<select data-xf="${esc(f)}" title="${esc(lab(f))}"><option value="">${esc(lab(f))}: alle</option>${empty ? `<option value="__empty" ${cur === '__empty' ? 'selected' : ''}>${esc(lab(f))}: (leer) – ${empty}</option>` : ''}${range}${ordered ? '<optgroup label="genau">' : ''}${keys.map(k => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(deVal(f, k))} (${estN.get(k) ? `${counts.get(k) - estN.get(k)} · ≈${estN.get(k)}` : counts.get(k)})</option>`).join('')}${ordered ? '</optgroup>' : ''}</select>`;
+    }).join('') + (!IS_CHARS && ui.extraFilters.some(f => EST_DEFS[f]) || Object.keys(FILTERS).some(id => EST_DEFS[FILTERS[id]]) && !IS_CHARS ? `<label class="chk xf-est" title="Geschätzte Werte (≈) in Filtern mitzählen"><input type="checkbox" id="xf-est" ${useEst() ? 'checked' : ''}> ≈ Schätzungen einbeziehen</label>` : '');
   }
 
   function applyCardLook() {
@@ -2801,19 +2832,25 @@
     const fields = ALL_FIELDS.filter(f => !skip.has(f) && TYPES[f] !== 'area' || f === 'Tags');
     openModal(`<div class="modal-head"><h2>Feld setzen · ${list.length} Einträge</h2><div class="actions"><button class="x" data-action="close" aria-label="Schließen">×</button></div></div>
       <form class="qa" id="bf-form" autocomplete="off">
-        <div class="qa-row" style="grid-template-columns:1fr 1.3fr"><label class="qa-f"><span>Feld</span><select name="f">${fields.map(f => `<option value="${esc(f)}">${esc(lab(f))}</option>`).join('')}</select></label>
+        <div class="qa-row" style="grid-template-columns:1fr 1.3fr"><label class="qa-f"><span>Feld</span><select name="f">${fields.map(f => `<option value="${esc(f)}">${esc(lab(f))}</option>`).join('')}${Object.keys(EST_DEFS).length ? `<optgroup label="Schätzungen (≈)">${Object.keys(EST_DEFS).map(k => `<option value="__est:${esc(k)}">≈ ${esc(EST_DEFS[k].label)} schätzen</option>`).join('')}</optgroup>` : ''}</select></label>
           <label class="qa-f"><span>Wert (leer = Feld leeren)</span><input name="v" list="bf-vals"></label></div>
         <datalist id="bf-vals"></datalist>
         <label class="chk"><input type="checkbox" name="empty" checked> nur wo noch leer</label>
         <div><button class="btn primary" type="submit">Übernehmen</button></div>
       </form>`);
     const form = $('#bf-form', modal);
-    const fillVals = () => { const f = form.elements.f.value; $('#bf-vals', modal).innerHTML = [...new Set(entries.map(e => v(e, f)).filter(Boolean))].slice(0, 200).map(x => `<option value="${esc(x)}">`).join(''); };
+    const fillVals = () => { const f = form.elements.f.value; const vals = f.startsWith('__est:') ? EST_DEFS[f.slice(6)].opts() : [...new Set(entries.map(e => v(e, f)).filter(Boolean))].slice(0, 200); $('#bf-vals', modal).innerHTML = vals.map(x => `<option value="${esc(x)}">`).join(''); };
     form.elements.f.addEventListener('change', fillVals); fillVals();
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const f = form.elements.f.value, val = form.elements.v.value.trim(), onlyEmpty = form.elements.empty.checked;
       let n = 0;
+      if (f.startsWith('__est:')) {
+        const k = f.slice(6), opts = EST_DEFS[k].opts();
+        if (val && !opts.includes(val)) { toast(`„${val}“ ist keine der Gruppen: ${opts.join(', ')}`, 'err'); return; }
+        for (const e of list) { if (EST_DEFS[k].real(e)) continue; if (onlyEmpty && estOf(e, k)) continue; if (estOf(e, k) === val) continue; setEst(e, k, val); n++; }
+        closeModal(true); bulkDone(`≈ ${EST_DEFS[k].label} bei ${n} Eintr${n === 1 ? 'ag' : 'ägen'} geschätzt (Einträge mit echtem Wert ausgelassen).`); return;
+      }
       for (const e of list) { if (onlyEmpty && v(e, f)) continue; if (v(e, f) === val) continue; e[f] = val; e._updated = Date.now(); derive(e); n++; }
       closeModal(true); bulkDone(`${lab(f)} bei ${n} Eintr${n === 1 ? 'ag' : 'ägen'} gesetzt.`);
     });
@@ -3669,9 +3706,26 @@
     const cropBtn = imgs.length ? `<button class="dx-crop" data-crop="${esc(e._id)}" title="Bildausschnitt fürs Kachelbild einstellen (zoomen und verschieben)">✂ Ausschnitt${coverCrop(e) ? ' ✓' : ''}</button>` : '';
     const cover = imgs.length ? `${cropBtn}<button class="dx-cover cover-chk ${coverChecked(e) ? 'on' : ''}" data-cover-chk="${esc(e._id)}" title="Kachelbild als geprüft markieren (K)">${coverChecked(e) ? '✓ Kachelbild geprüft' : coverElsewhere(e) ? '📁 auf anderem Gerät geprüft' : '☐ Kachelbild prüfen'}</button>${altLine}` : altLine;
     const facts = FACT_FIELDS.map(f => [f, f === 'Nationality' ? natDisplay(e) : f === 'Bra/Cup' && cupGroup(e) ? `${fmtValue(e, f)} · ${cupGroupShort(cupGroup(e)).toLowerCase()}` : fmtValue(e, f)]).filter(([, x]) => x !== '');
-    const card = facts.length ? `<div class="dx-card"><h3>Steckbrief</h3><dl class="dx-facts">${facts.map(([f, x]) => `<div><dt>${esc(FACT_LABELS[f] || lab(f))}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl></div>` : '';
+    const card = facts.length || Object.keys(EST_DEFS).length ? `<div class="dx-card"><h3>Steckbrief</h3><dl class="dx-facts">${facts.map(([f, x]) => `<div><dt>${esc(FACT_LABELS[f] || lab(f))}</dt><dd>${esc(x)}${estCheckHTML(e, f)}</dd></div>`).join('')}</dl>${estBlockHTML(e)}</div>` : '';
     const lk = links.length || galleries.length ? `<div class="dx-card"><h3>Links</h3><div class="dx-links">${links.map(f => `<a href="${esc(v(e, f))}" target="_blank" rel="noopener noreferrer" title="${esc(v(e, f))}"><span>${LINK_ICONS[f] || '🔗'}</span>${esc(linkLabel(f).replace(/^🏛️ /, ''))}</a>`).join('')}${galleries.map((u, i) => IS_CHARS ? refLinkHTML(u) : `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span>🖼</span>Galerie ${i + 1}</a>`).join('')}</div></div>` : '';
     return thumbs + cover + card + lk;
+  }
+  // Steckbrief: geschätzte Werte (≈) und fehlende Angaben mit „≈ schätzen“
+  const EST_FACT = { 'Bra/Cup': 'Cup-Gruppe', 'Height': 'Größenklasse', 'Weight': 'Gewichtsklasse', 'Born': 'Altersgruppe', 'Body type': 'Body type', 'Hair color': 'Hair color' };
+  function estCheckHTML(e, f) {   // echter Wert da, aber es gab eine Schätzung: lag sie richtig?
+    const k = EST_FACT[f]; if (!k) return '';
+    const est = estMap(e)[k]; if (!est) return '';
+    const real = EST_DEFS[k].real(e), ok = real === est;
+    return ` <span class="est-chk ${ok ? 'ok' : 'no'}" title="Deine Schätzung war „${esc(deVal(k, est))}“${ok ? ' – richtig' : ` – tatsächlich „${esc(deVal(k, real))}“`}">≈ ${ok ? '✓' : '✗ ' + esc(deVal(k, est))}<button data-est-del="${esc(k)}" data-id="${esc(e._id)}" title="Schätzung entfernen">×</button></span>`;
+  }
+  function estBlockHTML(e) {
+    const keys = Object.keys(EST_DEFS); if (!keys.length) return '';
+    const set = keys.filter(k => estOf(e, k)), miss = keys.filter(k => !EST_DEFS[k].real(e) && !estOf(e, k));
+    if (!set.length && !miss.length) return '';
+    const row = (k) => `<div class="est-row"><dt>${esc(EST_DEFS[k].label)}</dt><dd><button class="est-val" data-est-open="${esc(k)}" data-id="${esc(e._id)}" title="geschätzt – antippen zum Ändern">≈ ${esc(deVal(k, estOf(e, k)))} <small>geschätzt</small></button></dd></div>`;
+    const pick = estOpen && estOpen.id === e._id && EST_DEFS[estOpen.k] ? `<div class="est-pick"><b>${esc(EST_DEFS[estOpen.k].label)} schätzen:</b> ${EST_DEFS[estOpen.k].opts().map(o => `<button class="est-o ${estOf(e, estOpen.k) === o ? 'on' : ''}" data-est-set="${esc(o)}" data-k="${esc(estOpen.k)}" data-id="${esc(e._id)}">${esc(deVal(estOpen.k, o))}</button>`).join('')}${estOf(e, estOpen.k) ? `<button class="est-o del" data-est-set="" data-k="${esc(estOpen.k)}" data-id="${esc(e._id)}">entfernen</button>` : ''}<button class="est-o x" data-est-open="" data-id="${esc(e._id)}">abbrechen</button></div>` : '';
+    return `${set.length ? `<dl class="dx-facts est">${set.map(row).join('')}</dl>` : ''}
+      ${miss.length ? `<div class="est-miss"><span class="muted">fehlt:</span> ${miss.map(k => `<button class="est-add" data-est-open="${esc(k)}" data-id="${esc(e._id)}" title="grob schätzen">${esc(EST_DEFS[k].label)} <i>≈ schätzen</i></button>`).join('')}</div>` : ''}${pick}`;
   }
   function showDetail(id) {
     const e = byId(id); if (!e) return;
@@ -5772,6 +5826,12 @@
     }
     const cchk = t.closest('[data-cover-chk]');
     if (cchk) { const e = byId(cchk.dataset.coverChk); if (e) { coverAction(e, null); render(); showDetail(e._id); } return; }
+    const eo = t.closest('[data-est-open]');
+    if (eo) { const k = eo.dataset.estOpen; estOpen = k && !(estOpen && estOpen.k === k && estOpen.id === eo.dataset.id) ? { id: eo.dataset.id, k } : null; refreshDetailOf(eo.dataset.id); return; }
+    const es = t.closest('[data-est-set]');
+    if (es) { const e = byId(es.dataset.id); if (e) { setEst(e, es.dataset.k, es.dataset.estSet); estOpen = null; saveQuiet(); refreshItem(e._id); refreshDetailOf(e._id); refreshFilters(); } return; }
+    const ed = t.closest('[data-est-del]');
+    if (ed) { const e = byId(ed.dataset.id); if (e) { setEst(e, ed.dataset.estDel, ''); saveQuiet(); refreshDetailOf(e._id); } return; }
     const cropB = t.closest('[data-crop]');
     if (cropB) { const e = byId(cropB.dataset.crop); if (e) openCropEditor(e); return; }
     const altBtn = t.closest('[data-cover-alt]');
@@ -5955,6 +6015,7 @@
   });
   $('#sf').addEventListener('click', (ev) => { if (ev.target.closest('#sf-clear')) { statFilter = null; render(); } });
   $('#xf').addEventListener('input', (ev) => {
+    if (ev.target.id === 'xf-est') { ui.useEst = ev.target.checked; saveUI(); renderExtraFilters(); refreshFilters(); render(); return; }
     const sel = ev.target.closest('[data-xf]'); if (!sel) return;
     if (sel.value === '__rgpick') { sel.value = xfVals[sel.dataset.xf] || ''; pickRange(sel.dataset.xf); return; }
     xfVals[sel.dataset.xf] = sel.value; render();
