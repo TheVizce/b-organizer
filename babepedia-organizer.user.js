@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Babepedia Batch Extractor & Auto-Fetcher (Babe Organizer)
 // @namespace    http://tampermonkey.net/
-// @version      14.29
+// @version      14.30
 // @description  Auto-fetch profile data + Safe List Moving with Multi-Page / Loop Support + Übertragung an den Babe Organizer (GitHub Pages)
 // @author       Mudkip
 // @match        https://www.babepedia.com/*
@@ -22,6 +22,25 @@
 
 (function() {
     'use strict';
+
+    // Lesezeichen-Modus (Handy ohne Tampermonkey): Das Lesezeichen lädt dieses Skript mit window.__BP_BM = 1
+    // in die Seite. Dann gibt es keine GM_-Funktionen – Ersatz im Speicher bzw. über fetch (nur gleiche Seite).
+    const BM = !!window.__BP_BM;
+    if (BM) {
+        const mem = {};
+        window.GM_getValue = (k, d) => (k in mem ? mem[k] : d);
+        window.GM_setValue = (k, v) => { mem[k] = v; };
+        window.GM_addStyle = () => {};
+        window.GM_setClipboard = () => {};
+        window.GM_openInTab = (u) => window.open(u, '_blank');
+        window.GM_xmlhttpRequest = (o) => {
+            const ctl = new AbortController(), t = setTimeout(() => { ctl.abort(); o.ontimeout && o.ontimeout(); }, o.timeout || 15000);
+            fetch(o.url, { method: o.method || 'GET', headers: o.headers || {}, body: o.data || undefined, credentials: 'include', signal: ctl.signal })
+                .then(r => r.text().then(txt => { clearTimeout(t); o.onload && o.onload({ status: r.status, responseText: txt, finalUrl: r.url, responseHeaders: '' }); }))
+                .catch(err => { clearTimeout(t); if (!ctl.signal.aborted) o.onerror && o.onerror(err); });
+        };
+        if (location.hostname.endsWith('github.io')) return;
+    }
 
     // Adresse des Tools (GitHub Pages)
     const TOOL_URL = 'https://thevizce.github.io/b-organizer/';
@@ -165,11 +184,11 @@
         const m = location.href.match(/\/web\/(\d{8,14})[a-z_]*\/(?:https?:\/\/)?(?:www\.)?babepedia\.com(\/babe\/[^?#]+)/i);
         return m ? { ts: m[1], url: 'https://www.babepedia.com' + m[2].replace(/\/$/, '') } : false;
     })();
-    if (ARCHIVE === false) return; // andere Archiv-Seite -> nichts tun
+    if (ARCHIVE === false) { if (BM) alert('Babe Organizer: Das ist kein archiviertes Babepedia-Profil (…/babe/Name).'); return; } // andere Archiv-Seite -> nichts tun
 
     // Babepedia-Tab zum Eintragen von Noten (vom Tool aus geöffnet, ?bpvote=1): stimmt wie die Seite selbst ab
     // Start ohne Abhängigkeit von der Adresse (Babepedia kann ?bpvote=1 wegleiten): frischer Start-Auftrag im GM-Speicher
-    if (!ARCHIVE && window.top === window) {
+    if (!BM && !ARCHIVE && window.top === window) {
         const vJob = GM_getValue('bp_vote_job', null), vProg = GM_getValue('bp_vote_prog', null);
         const vOpen = vJob && Array.isArray(vJob.items) && !(vProg && vProg.id === vJob.id && vProg.finished);
         const vLaunch = GM_getValue('bp_vote_launch', 0) || 0;
@@ -1654,6 +1673,33 @@
         container.appendChild(failedBtn);
         document.body.appendChild(container);
     }
+
+    // Lesezeichen: Profil lesen und mit einem Knopf an den Organizer übergeben (Daten stehen nur in der Adresse nach #)
+    async function runBookmarklet() {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483647;max-width:460px;margin:0 auto;background:#16161c;color:#eee;border:1px solid #ad3a63;border-radius:12px;padding:14px 16px;font:15px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6)';
+        box.innerHTML = '<b>🗂️ Babe Organizer</b><div id="bpbm-st" style="margin:6px 0 0">Profil wird gelesen …</div>';
+        document.body.appendChild(box);
+        const st = box.querySelector('#bpbm-st');
+        const close = '<button id="bpbm-x" style="margin-left:8px;padding:8px 12px;border:1px solid #555;border-radius:8px;background:none;color:#ccc;font:inherit">Schließen</button>';
+        const bindClose = () => { const x = box.querySelector('#bpbm-x'); if (x) x.onclick = () => box.remove(); };
+        try {
+            if (!ARCHIVE && !/\/babe\/[^/?#]+/i.test(location.pathname)) throw new Error('Bitte auf einer Profilseite (…/babe/Name) ausführen.');
+            const { profileData, babeId } = await parseProfileFromDoc(document, ARCHIVE ? ARCHIVE.url : location.href.split('#')[0]);
+            if (!profileData.Name) throw new Error('Auf dieser Seite wurde kein Profil gefunden.');
+            const json = JSON.stringify({ v: 1, items: [profileData] });
+            const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            const href = TOOL_URL + '#bpimport=' + b64;
+            let moved = '';
+            if (!ARCHIVE && babeId) { try { await safeMoveBabeBetweenLists(babeId, LIST_NEU, LIST_GELISTET); moved = ' · auf Babepedia nach GELISTET verschoben'; } catch (e) { moved = ''; } }
+            st.innerHTML = `<b>${profileData.Name.replace(/</g, '&lt;')}</b> gelesen${ARCHIVE ? ' (Archiv)' : ''}${moved}.<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"><a href="${href}" target="_blank" rel="noopener" style="padding:8px 14px;border-radius:8px;background:#ad3a63;color:#fff;text-decoration:none;font-weight:600">➕ Im Organizer übernehmen</a>${close}</div>`;
+            bindClose();
+        } catch (err) {
+            st.innerHTML = '⚠︎ ' + String(err && err.message || err).replace(/</g, '&lt;') + close;
+            bindClose();
+        }
+    }
+    if (BM) { runBookmarklet(); return; }
 
     window.addEventListener('load', initUI);
 })();

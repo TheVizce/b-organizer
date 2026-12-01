@@ -2291,8 +2291,6 @@
   // Gespeichert im Feld „Estimates“: „Cup-Gruppe: Groß (DD–F); Hair color: Blonde“. Echte Werte haben immer Vorrang.
   const EST_DEFS = IS_CHARS ? {} : {
     'Cup-Gruppe': { label: 'Cup', real: e => cupGroup(e), opts: () => CUP_GROUPS },
-    'Größenklasse': { label: 'Größe', real: e => GROUPED['Größenklasse'].of(e), opts: () => GROUPED['Größenklasse'].order },
-    'Gewichtsklasse': { label: 'Gewicht', real: e => GROUPED['Gewichtsklasse'].of(e), opts: () => GROUPED['Gewichtsklasse'].order },
     'Altersgruppe': { label: 'Alter', real: e => GROUPED['Altersgruppe'].of(e), opts: () => GROUPED['Altersgruppe'].order.filter(x => x !== 'unter 18') },
     'Body type': { label: 'Figur', real: e => v(e, 'Body type'), opts: () => BODY_ORDER.filter(x => entries.some(y => v(y, 'Body type') === x)) },
     'Boobs': { label: 'Natürlich/operiert', real: e => v(e, 'Boobs'), opts: () => [...new Set(entries.map(y => v(y, 'Boobs')).filter(Boolean))].sort() },
@@ -5721,6 +5719,7 @@
       }
       case 'import-file': $('#file-input').click(); break;
       case 'folder': pickFolder(); break;
+      case 'bookmarklet': window.open('bookmarklet.html', '_blank'); break;
       case 'review-toggle':
         ui.reviewUpdates = !ui.reviewUpdates; saveUI();
         toast(ui.reviewUpdates ? 'Änderungen aus Updates werden wieder zum Prüfen angezeigt.' : 'Änderungen aus Updates werden direkt übernommen.', 'ok');
@@ -6583,6 +6582,7 @@
 
   // Direktlink /b-organizer/#e=<id> (z. B. aus dem Image Ranker) öffnet den Eintrag
   function openFromHash() {
+    if (location.hash.startsWith('#bpimport=')) { importFromHash(); return; }
     const m = location.hash.match(/^#e=([^&]+)(?:&pick=(\d+)&tab=(.*))?$/);
     if (!m || !ready) return;
     const id = decodeURIComponent(m[1]);
@@ -6596,6 +6596,25 @@
     }).catch(() => toast('Dieser Eintrag ist im Organizer nicht (mehr) vorhanden.', 'err'));
   }
   window.addEventListener('hashchange', openFromHash);
+  // Lesezeichen am Handy: Profil kommt als #bpimport=<base64url(JSON)> – Daten bleiben im Browser (Teil nach # wird nicht gesendet)
+  function importFromHash() {
+    if (!ready) return;
+    const raw = location.hash.slice('#bpimport='.length);
+    if (IS_CHARS) { location.href = location.pathname + '#bpimport=' + raw; return; }   // gehört in den Personen-Reiter
+    history.replaceState(null, '', location.pathname + location.search);
+    let items;
+    try {
+      const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+      const d = JSON.parse(decodeURIComponent(escape(atob(b64 + '==='.slice((b64.length + 3) % 4)))));
+      items = Array.isArray(d.items) ? d.items.filter(x => x && x.Name && x['Profile URL']) : [];
+    } catch (err) { toast('Lesezeichen-Übernahme: Daten unlesbar – Profil nochmal öffnen und das Lesezeichen erneut tippen.', 'err'); return; }
+    if (!items.length) { toast('Lesezeichen-Übernahme: kein Profil in den Daten.', 'err'); return; }
+    withImportLock(() => importItems(items)).then(r => {
+      toast(`Vom Lesezeichen übernommen: ${r.added ? 'neu angelegt' : r.updated ? 'bekannter Eintrag aktualisiert' : 'übernommen'}${r.pending ? ' (Änderungen zum Prüfen)' : ''}.`, 'ok');
+      const url = items[0]['Profile URL'], hit = entries.find(e => v(e, 'Profile URL') === url) || entries.find(e => v(e, 'Name') === items[0].Name);
+      if (hit) showDetail(hit._id);
+    }).catch(err => toast('Lesezeichen-Übernahme fehlgeschlagen: ' + (err && err.message || err), 'err'));
+  }
 
   // Änderungen aus anderen Tabs übernehmen
   if (channel) channel.onmessage = async () => { const fresh = await load(); entries = fresh; entriesGen++; fuSnapshot(); await loadLocalImages().catch(() => {}); refreshFilters(); render(); };

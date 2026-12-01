@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Babe Organizer – Lesezeichen fürs Handy</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f1014; --surface: #17181f; --border: #2a2c36; --text: #e9e9ee; --muted: #9a9cab; --accent: #e06c95; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, sans-serif; padding: calc(20px + env(safe-area-inset-top)) 18px 40px; }
+  main { max-width: 680px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  p, li { color: var(--text); }
+  .muted { color: var(--muted); font-size: 14px; }
+  ol { padding-left: 22px; margin: 6px 0; }
+  li { margin: 6px 0; }
+  .code { display: block; width: 100%; min-height: 120px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 12.5px/1.45 ui-monospace, Menlo, monospace; word-break: break-all; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  button, a.btn { appearance: none; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; padding: 10px 16px; cursor: pointer; text-decoration: none; }
+  a.drag { background: #2b5c8f; }
+  .ok { color: #6fd69a; font-size: 14px; }
+  .box { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 14px 16px; margin: 14px 0; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📱 Profil per Lesezeichen übernehmen</h1>
+  <p class="muted">Für Handys ohne Tampermonkey. Auf einer Babepedia-Profilseite (oder einem archivierten Profil auf web.archive.org) das Lesezeichen antippen – das Profil wird gelesen und mit einem Knopf an den Organizer übergeben. Die Daten stehen dabei nur hinter dem # der Adresse und verlassen deinen Browser nicht.</p>
+
+  <h2>1. Code kopieren</h2>
+  <textarea class="code" id="code" readonly></textarea>
+  <div class="row"><button id="copy">Code kopieren</button><span class="ok" id="copied" hidden>✓ kopiert</span>
+    <a class="btn drag" id="drag" href="#" title="Am PC: in die Lesezeichenleiste ziehen">🗂️ BO übernehmen</a></div>
+
+  <h2>2. Als Lesezeichen anlegen</h2>
+  <div class="box">
+    <b>iPhone / iPad (Safari)</b>
+    <ol>
+      <li>Diese Seite als Lesezeichen sichern: Teilen-Symbol → „Lesezeichen hinzufügen“ → Name z. B. <code>BO übernehmen</code> → Sichern.</li>
+      <li>Lesezeichen öffnen (Buch-Symbol) → „Bearbeiten“ → das neue Lesezeichen antippen.</li>
+      <li>Die Adresse ganz löschen und den kopierten Code einfügen → „Fertig“.</li>
+    </ol>
+  </div>
+  <div class="box">
+    <b>Android (Chrome)</b>
+    <ol>
+      <li>Diese Seite als Lesezeichen speichern (☆ im Menü), dann im Menü „Lesezeichen“ → beim neuen Eintrag ⋮ → „Bearbeiten“.</li>
+      <li>Name z. B. <code>BO übernehmen</code>, bei „URL“ den kopierten Code einfügen → speichern.</li>
+      <li>Aufrufen: auf der Profilseite in die Adressleiste tippen, <code>BO übernehmen</code> eingeben und den Lesezeichen-Vorschlag antippen.</li>
+    </ol>
+  </div>
+
+  <h2>3. Benutzen</h2>
+  <ol>
+    <li>Babepedia-Profil öffnen (…/babe/Name) oder ein archiviertes Profil auf web.archive.org.</li>
+    <li>Lesezeichen antippen → unten erscheint „Name gelesen“.</li>
+    <li>„➕ Im Organizer übernehmen“ antippen → der Organizer öffnet sich, legt den Eintrag an bzw. aktualisiert ihn (Änderungen bekannter Einträge wie gewohnt zum Prüfen) und zeigt ihn an.</li>
+  </ol>
+  <p class="muted">Wie beim „➕ Add“ des Skripts wird ein Profil auf Babepedia von der Liste NEU nach GELISTET verschoben, wenn du dort eingeloggt bist. Das Lesezeichen lädt jeweils die aktuelle Version des Babepedia-Skripts, du musst es bei Änderungen nicht neu anlegen. Falls eine Seite fremde Skripte blockiert, erscheint eine Meldung.</p>
+</main>
+<script>
+  const SRC = 'https://thevizce.github.io/b-organizer/babepedia-organizer.user.js';
+  const code = "javascript:(function(){window.__BP_BM=1;var s=document.createElement('script');s.charset='utf-8';s.src='" + SRC + "?t='+Date.now();s.onerror=function(){alert('Babe Organizer: Skript konnte nicht geladen werden – die Seite blockiert fremde Skripte oder es gibt keine Verbindung.');};(document.head||document.documentElement).appendChild(s);})();";
+  document.getElementById('code').value = code;
+  document.getElementById('drag').href = code;
+  document.getElementById('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(code); }
+    catch (e) { const t = document.getElementById('code'); t.focus(); t.select(); document.execCommand('copy'); }
+    document.getElementById('copied').hidden = false;
+  };
+</script>
+</body>
+</html>
