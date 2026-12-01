@@ -58,30 +58,47 @@
     <li>Lesezeichen antippen → unten erscheint „Name gelesen“.</li>
     <li>„➕ Im Organizer übernehmen“ antippen → der Organizer öffnet sich, legt den Eintrag an bzw. aktualisiert ihn (Änderungen bekannter Einträge wie gewohnt zum Prüfen) und zeigt ihn an.</li>
   </ol>
-  <p class="muted">Wie beim „➕ Add“ des Skripts wird ein Profil auf Babepedia von der Liste NEU nach GELISTET verschoben, wenn du dort eingeloggt bist. Das Lesezeichen lädt jeweils die aktuelle Version des Babepedia-Skripts, du musst es bei Änderungen nicht neu anlegen. Auf web.archive.org (lässt keine fremden Skripte zu) schickt das Lesezeichen die Seite stattdessen an den Organizer, der sie selbst ausliest – dafür müssen Pop-ups für web.archive.org erlaubt sein. Wenn du das Lesezeichen schon vor dem 1.12. angelegt hast: einmal neu kopieren, sonst klappt es im Archiv nicht.</p>
+  <p class="muted">Wie beim „➕ Add“ des Skripts wird ein Profil auf Babepedia von der Liste NEU nach GELISTET verschoben, wenn du dort eingeloggt bist. Das Lesezeichen lädt jeweils die aktuelle Version des Babepedia-Skripts, du musst es bei Änderungen nicht neu anlegen. Auf web.archive.org (lässt keine fremden Skripte zu) packt das Lesezeichen die Seite komprimiert in die Adresse und der Organizer liest sie selbst aus – dafür müssen Pop-ups für web.archive.org erlaubt sein. Wenn du das Lesezeichen schon vor dem 1.12. angelegt hast: einmal neu kopieren, sonst klappt es im Archiv nicht.</p>
 </main>
 <script>
   // Babepedia: Skript nachladen. web.archive.org erlaubt keine fremden Skripte – dort wird das Seiten-HTML an den Organizer geschickt.
   const ORG = 'https://thevizce.github.io/b-organizer/';
   const body = function () {
     if (location.hostname === 'web.archive.org') {
+      /* Das Archiv lässt keine fremden Skripte zu und schreibt Links, window.open und postMessage um (wombat.js).
+         Deshalb: Seite verkleinern + komprimieren, in die Adresse (nach #) packen und über eine blob:-Zwischenseite
+         (wird nicht umgeschrieben) zum Organizer wechseln. */
       var old = document.getElementById('bpbm-arc'); if (old) old.remove();
       var box = document.createElement('div'); box.id = 'bpbm-arc';
       box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;max-width:460px;margin:0 auto;background:#16161c;color:#eee;border:1px solid #ad3a63;border-radius:12px;padding:14px 16px;font:15px/1.45 system-ui,sans-serif';
       var ok = /\/babe\/[^\/?#]+/i.test(location.href);
-      box.innerHTML = '<b>🗂️ Babe Organizer</b><div style="margin:6px 0 10px">' + (ok ? 'Archiviertes Profil gefunden.' : 'Das ist kein archiviertes Babepedia-Profil (…/babe/Name).') + '</div>' + (ok ? '<button id="bpbm-go" style="padding:8px 14px;border:0;border-radius:8px;background:#ad3a63;color:#fff;font:inherit;font-weight:600">➕ Im Organizer übernehmen</button> ' : '') + '<button id="bpbm-x" style="padding:8px 12px;border:1px solid #555;border-radius:8px;background:none;color:#ccc;font:inherit">Schließen</button>';
+      box.innerHTML = '<b>🗂️ Babe Organizer</b><div id="bpbm-msg" style="margin:6px 0 10px">' + (ok ? 'Archiviertes Profil wird vorbereitet …' : 'Das ist kein archiviertes Babepedia-Profil (…/babe/Name).') + '</div><span id="bpbm-btns"></span><button id="bpbm-x" style="padding:8px 12px;border:1px solid #555;border-radius:8px;background:none;color:#ccc;font:inherit">Schließen</button>';
       document.body.appendChild(box);
       document.getElementById('bpbm-x').onclick = function () { box.remove(); };
       if (!ok) return;
-      document.getElementById('bpbm-go').onclick = function () {
-        var html = document.documentElement.outerHTML, url = location.href;
-        /* Das Archiv schreibt Adressen in window.open auf sich selbst um – deshalb erst ein leeres Fenster öffnen und dann dorthin wechseln */
-        var w = window.open('', '_blank');
-        if (!w) { alert('Bitte Pop-ups für web.archive.org erlauben.'); return; }
-        try { w.location.replace('__ORG__#bparchive'); } catch (e) { w.location.href = '__ORG__#bparchive'; }
-        var n = 0, done = false, t = setInterval(function () { if (done || ++n > 40) { clearInterval(t); return; } try { w.postMessage({ type: 'BP_BM_HTML', html: html, url: url }, 'https://thevizce.github.io'); } catch (e) {} }, 500);
-        window.addEventListener('message', function (e) { var d = e.data && e.data.message ? e.data.message : e.data; if (d && d.type === 'BP_BM_HTML_ACK') { done = true; box.querySelector('div').textContent = '✓ An den Organizer übergeben.'; } });
-      };
+      var msg = document.getElementById('bpbm-msg');
+      if (typeof CompressionStream === 'undefined') { msg.textContent = 'Dieser Browser ist zu alt (keine Komprimierung) – bitte aktualisieren.'; return; }
+      var root = document.documentElement.cloneNode(true);
+      root.querySelectorAll('script,style,link,noscript,iframe,svg,head,#wm-ipp-base,#wm-ipp,#donato,#bpbm-arc').forEach(function (n) { n.remove(); });
+      var html = root.outerHTML.replace(/<!--[\s\S]*?-->/g, '').replace(/\s{2,}/g, ' ');
+      var data = JSON.stringify({ u: location.href, h: html });
+      new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer().then(function (buf) {
+        var b = new Uint8Array(buf), bin = '', i;
+        for (i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+        var z = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        var target = '__ORG__#bparc=' + z;
+        msg.textContent = 'Archiviertes Profil gefunden (' + Math.round(z.length / 1024) + ' KB).';
+        var go = document.createElement('button');
+        go.textContent = '➕ Im Organizer übernehmen';
+        go.style.cssText = 'padding:8px 14px;border:0;border-radius:8px;background:#ad3a63;color:#fff;font:inherit;font-weight:600;margin-right:8px';
+        go.onclick = function () {
+          var page = '<!doctype html><meta charset="utf-8"><title>Babe Organizer</title><p style="font:16px system-ui;padding:20px">Öffne den Organizer …</p><script>location.replace(' + JSON.stringify(target) + ')<\/script>';
+          var w = window.open(URL.createObjectURL(new Blob([page], { type: 'text/html' })), '_blank');
+          if (!w) { alert('Bitte Pop-ups für web.archive.org erlauben.'); return; }
+          msg.textContent = '✓ Organizer wird geöffnet.';
+        };
+        document.getElementById('bpbm-btns').appendChild(go);
+      }).catch(function (e) { msg.textContent = 'Fehler beim Vorbereiten: ' + e; });
       return;
     }
     window.__BP_BM = 1;

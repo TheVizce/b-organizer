@@ -6584,6 +6584,7 @@
   function openFromHash() {
     if (location.hash.startsWith('#bpimport=')) { importFromHash(); return; }
     if (location.hash === '#bparchive') { importArchiveFromOpener(); return; }
+    if (location.hash.startsWith('#bparc=')) { importArchiveFromHash(); return; }
     const m = location.hash.match(/^#e=([^&]+)(?:&pick=(\d+)&tab=(.*))?$/);
     if (!m || !ready) return;
     const id = decodeURIComponent(m[1]);
@@ -6625,6 +6626,29 @@
       } catch (err) { toast('Archiv-Übernahme fehlgeschlagen: ' + (err && err.message || err), 'err'); }
     }
     window.addEventListener('message', onMsg);
+  }
+  // Archiv per Lesezeichen (aktueller Weg): #bparc=<base64url(deflate-raw(JSON {u, h}))> – verkleinertes Seiten-HTML
+  async function importArchiveFromHash() {
+    if (!ready) return;
+    const raw = location.hash.slice('#bparc='.length);
+    if (IS_CHARS) { location.href = location.pathname + '#bparc=' + raw; return; }
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      if (typeof DecompressionStream === 'undefined') throw new Error('dieser Browser kann nicht entpacken – bitte aktualisieren');
+      const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const txt = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      const d = JSON.parse(txt);
+      if (!/^https:\/\/web\.archive\.org\/web\//.test(String(d.u || ''))) throw new Error('keine Archiv-Adresse');
+      const parse = await loadParser(String(d.u));
+      const item = await parse(String(d.h || ''));
+      if (!item || !item.Name) throw new Error('auf der Archiv-Seite wurde kein Profil gefunden (evtl. älteres Seitenlayout)');
+      const r = await withImportLock(() => importItems([item]));
+      toast(`Aus dem Archiv übernommen: ${r.added ? 'neu angelegt' : r.updated ? 'bekannter Eintrag aktualisiert' : 'übernommen'}${r.pending ? ' (Änderungen zum Prüfen)' : ''}.`, 'ok');
+      const hit = entries.find(e => v(e, 'Profile URL') === item['Profile URL']) || entries.find(e => v(e, 'Name') === item.Name);
+      if (hit) showDetail(hit._id);
+    } catch (err) { toast('Archiv-Übernahme fehlgeschlagen: ' + (err && err.message || err), 'err'); }
   }
   function loadParser(url) {
     return new Promise((resolve, reject) => {
