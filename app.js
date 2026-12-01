@@ -6,6 +6,10 @@
   // Beide Reiter teilen sich den Code, die Daten sind getrennt (eigene Schlüssel in der IndexedDB, eigener Sync-Ordner).
   const IS_CHARS = /[?&]k=chars\b/.test(location.search);
   if (IS_CHARS) document.documentElement.classList.add('mode-chars');
+  // ---------- Handy: Seiten-Zoom per Zwei-Finger-Geste sperren ----------
+  // iOS ignoriert maximum-scale bei Gesten; die Bildansicht zoomt selbst (Doppeltipp), braucht den Browser-Zoom also nicht.
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, (ev) => ev.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (ev) => { if (ev.touches.length > 1 || (typeof ev.scale === 'number' && ev.scale !== 1)) ev.preventDefault(); }, { passive: false });
   // ---------- Schema (identisch zum Userscript) ----------
   // Charaktere: Geschlecht, Größe, Cup und die Bild-URL-Felder sind entfallen (Nov. 2026). Vorhandene Werte bleiben in den Daten,
   // alte Bild-URLs werden beim Laden zu den Bild-Links verschoben (migrateCharImgs).
