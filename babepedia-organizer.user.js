@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Babepedia Batch Extractor & Auto-Fetcher (Babe Organizer)
 // @namespace    http://tampermonkey.net/
-// @version      14.31
+// @version      14.32
 // @description  Auto-fetch profile data + Safe List Moving with Multi-Page / Loop Support + Übertragung an den Babe Organizer (GitHub Pages)
 // @author       Mudkip
 // @match        https://www.babepedia.com/*
@@ -835,7 +835,21 @@
         data['Exact Birthdate'] = 'false';
         data['Boobs'] = '';
 
-        const infoItems = doc.querySelectorAll('.info-grid .info-item');
+        let infoItems = [...doc.querySelectorAll('.info-grid .info-item')];
+        // Älteres Seitenlayout (z. B. Archiv-Kopien bis etwa 2023): <ul id="biolist"><li><span class="label">Born:</span> …</li>
+        // → in dieselbe Form (.label / .value) bringen, ohne die Seite selbst zu verändern
+        if (!infoItems.length) {
+            infoItems = [...doc.querySelectorAll('#biolist li, #bioarea li, .biolist li, #bio li')].map(li => {
+                const lab = li.querySelector('.label, b, strong'); if (!lab) return null;
+                const item = doc.createElement('div'), l = doc.createElement('span'), val = doc.createElement('span');
+                l.className = 'label'; val.className = 'value';
+                l.textContent = lab.textContent;
+                const copy = li.cloneNode(true); const cl = copy.querySelector('.label, b, strong'); if (cl) cl.remove();
+                while (copy.firstChild) val.appendChild(copy.firstChild);
+                item.append(l, val);
+                return item;
+            }).filter(Boolean);
+        }
         infoItems.forEach(item => {
             if (item.classList.contains('info-title')) return;
             const labelEl = item.querySelector('.label');
