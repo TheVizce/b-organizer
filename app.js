@@ -6583,6 +6583,7 @@
   // Direktlink /b-organizer/#e=<id> (z. B. aus dem Image Ranker) öffnet den Eintrag
   function openFromHash() {
     if (location.hash.startsWith('#bpimport=')) { importFromHash(); return; }
+    if (location.hash === '#bparchive') { importArchiveFromOpener(); return; }
     const m = location.hash.match(/^#e=([^&]+)(?:&pick=(\d+)&tab=(.*))?$/);
     if (!m || !ready) return;
     const id = decodeURIComponent(m[1]);
@@ -6596,6 +6597,42 @@
     }).catch(() => toast('Dieser Eintrag ist im Organizer nicht (mehr) vorhanden.', 'err'));
   }
   window.addEventListener('hashchange', openFromHash);
+  // Lesezeichen auf web.archive.org: Die Archiv-Seite lässt keine fremden Skripte zu. Das Lesezeichen öffnet deshalb
+  // den Organizer mit #bparchive und schickt das Seiten-HTML per postMessage; ausgelesen wird hier mit dem Babepedia-Skript
+  // im Nur-Lesen-Modus (window.__BP_BM_PARSE). Angenommen werden nur Nachrichten von https://web.archive.org.
+  let archiveWaiting = false;
+  function importArchiveFromOpener() {
+    if (!ready || archiveWaiting) return;
+    if (IS_CHARS) { location.href = location.pathname + '#bparchive'; return; }
+    history.replaceState(null, '', location.pathname + location.search);
+    archiveWaiting = true;
+    toast('Warte auf das Profil von der Archiv-Seite …');
+    const timer = setTimeout(() => { if (archiveWaiting) { archiveWaiting = false; window.removeEventListener('message', onMsg); toast('Von der Archiv-Seite kam nichts an – dort nochmal „Im Organizer übernehmen“ antippen.', 'err'); } }, 20000);
+    async function onMsg(ev) {
+      if (ev.origin !== 'https://web.archive.org' || !ev.data || ev.data.type !== 'BP_BM_HTML' || typeof ev.data.html !== 'string') return;
+      try { ev.source && ev.source.postMessage({ type: 'BP_BM_HTML_ACK' }, ev.origin); } catch {}
+      window.removeEventListener('message', onMsg); clearTimeout(timer); archiveWaiting = false;
+      try {
+        const parse = await loadParser(String(ev.data.url || ''));
+        const item = await parse(ev.data.html);
+        if (!item || !item.Name) throw new Error('auf der Archiv-Seite wurde kein Profil gefunden (evtl. älteres Seitenlayout)');
+        const r = await withImportLock(() => importItems([item]));
+        toast(`Aus dem Archiv übernommen: ${r.added ? 'neu angelegt' : r.updated ? 'bekannter Eintrag aktualisiert' : 'übernommen'}${r.pending ? ' (Änderungen zum Prüfen)' : ''}.`, 'ok');
+        const hit = entries.find(e => v(e, 'Profile URL') === item['Profile URL']) || entries.find(e => v(e, 'Name') === item.Name);
+        if (hit) showDetail(hit._id);
+      } catch (err) { toast('Archiv-Übernahme fehlgeschlagen: ' + (err && err.message || err), 'err'); }
+    }
+    window.addEventListener('message', onMsg);
+  }
+  function loadParser(url) {
+    return new Promise((resolve, reject) => {
+      window.__BP_BM_PARSE = { url, ready: (err) => err ? reject(new Error(err)) : resolve(window.__BP_PARSE) };
+      const sc = document.createElement('script');
+      sc.charset = 'utf-8'; sc.src = 'babepedia-organizer.user.js?t=' + Date.now();
+      sc.onerror = () => reject(new Error('Babepedia-Skript nicht ladbar'));
+      document.head.appendChild(sc);
+    });
+  }
   // Lesezeichen am Handy: Profil kommt als #bpimport=<base64url(JSON)> – Daten bleiben im Browser (Teil nach # wird nicht gesendet)
   function importFromHash() {
     if (!ready) return;

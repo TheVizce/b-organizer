@@ -58,11 +58,36 @@
     <li>Lesezeichen antippen → unten erscheint „Name gelesen“.</li>
     <li>„➕ Im Organizer übernehmen“ antippen → der Organizer öffnet sich, legt den Eintrag an bzw. aktualisiert ihn (Änderungen bekannter Einträge wie gewohnt zum Prüfen) und zeigt ihn an.</li>
   </ol>
-  <p class="muted">Wie beim „➕ Add“ des Skripts wird ein Profil auf Babepedia von der Liste NEU nach GELISTET verschoben, wenn du dort eingeloggt bist. Das Lesezeichen lädt jeweils die aktuelle Version des Babepedia-Skripts, du musst es bei Änderungen nicht neu anlegen. Falls eine Seite fremde Skripte blockiert, erscheint eine Meldung.</p>
+  <p class="muted">Wie beim „➕ Add“ des Skripts wird ein Profil auf Babepedia von der Liste NEU nach GELISTET verschoben, wenn du dort eingeloggt bist. Das Lesezeichen lädt jeweils die aktuelle Version des Babepedia-Skripts, du musst es bei Änderungen nicht neu anlegen. Auf web.archive.org (lässt keine fremden Skripte zu) schickt das Lesezeichen die Seite stattdessen an den Organizer, der sie selbst ausliest – dafür müssen Pop-ups für web.archive.org erlaubt sein. Wenn du das Lesezeichen schon vor dem 1.12. angelegt hast: einmal neu kopieren, sonst klappt es im Archiv nicht.</p>
 </main>
 <script>
-  const SRC = 'https://thevizce.github.io/b-organizer/babepedia-organizer.user.js';
-  const code = "javascript:(function(){window.__BP_BM=1;var s=document.createElement('script');s.charset='utf-8';s.src='" + SRC + "?t='+Date.now();s.onerror=function(){alert('Babe Organizer: Skript konnte nicht geladen werden – die Seite blockiert fremde Skripte oder es gibt keine Verbindung.');};(document.head||document.documentElement).appendChild(s);})();";
+  // Babepedia: Skript nachladen. web.archive.org erlaubt keine fremden Skripte – dort wird das Seiten-HTML an den Organizer geschickt.
+  const ORG = 'https://thevizce.github.io/b-organizer/';
+  const body = function () {
+    if (location.hostname === 'web.archive.org') {
+      var old = document.getElementById('bpbm-arc'); if (old) old.remove();
+      var box = document.createElement('div'); box.id = 'bpbm-arc';
+      box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;max-width:460px;margin:0 auto;background:#16161c;color:#eee;border:1px solid #ad3a63;border-radius:12px;padding:14px 16px;font:15px/1.45 system-ui,sans-serif';
+      var ok = /\/babe\/[^\/?#]+/i.test(location.href);
+      box.innerHTML = '<b>🗂️ Babe Organizer</b><div style="margin:6px 0 10px">' + (ok ? 'Archiviertes Profil gefunden.' : 'Das ist kein archiviertes Babepedia-Profil (…/babe/Name).') + '</div>' + (ok ? '<button id="bpbm-go" style="padding:8px 14px;border:0;border-radius:8px;background:#ad3a63;color:#fff;font:inherit;font-weight:600">➕ Im Organizer übernehmen</button> ' : '') + '<button id="bpbm-x" style="padding:8px 12px;border:1px solid #555;border-radius:8px;background:none;color:#ccc;font:inherit">Schließen</button>';
+      document.body.appendChild(box);
+      document.getElementById('bpbm-x').onclick = function () { box.remove(); };
+      if (!ok) return;
+      document.getElementById('bpbm-go').onclick = function () {
+        var html = document.documentElement.outerHTML, url = location.href, w = window.open('__ORG__#bparchive', '_blank');
+        if (!w) { alert('Bitte Pop-ups für web.archive.org erlauben.'); return; }
+        var n = 0, done = false, t = setInterval(function () { if (done || ++n > 40) { clearInterval(t); return; } try { w.postMessage({ type: 'BP_BM_HTML', html: html, url: url }, 'https://thevizce.github.io'); } catch (e) {} }, 500);
+        window.addEventListener('message', function (e) { if (e.origin === 'https://thevizce.github.io' && e.data && e.data.type === 'BP_BM_HTML_ACK') { done = true; box.querySelector('div').textContent = '✓ An den Organizer übergeben.'; } });
+      };
+      return;
+    }
+    window.__BP_BM = 1;
+    var s = document.createElement('script'); s.charset = 'utf-8'; s.src = '__ORG__babepedia-organizer.user.js?t=' + Date.now();
+    s.onerror = function () { alert('Babe Organizer: Skript konnte nicht geladen werden – die Seite blockiert fremde Skripte oder es gibt keine Verbindung.'); };
+    (document.head || document.documentElement).appendChild(s);
+  };
+  // „#“ als \x23 schreiben – in Lesezeichen-Adressen gilt # sonst als Sprungmarke
+  const code = 'javascript:(' + body.toString().replace(/__ORG__/g, ORG).replace(/\n\s*/g, ' ').replace(/#/g, '\\x23') + ')();';
   document.getElementById('code').value = code;
   document.getElementById('drag').href = code;
   document.getElementById('copy').onclick = async () => {

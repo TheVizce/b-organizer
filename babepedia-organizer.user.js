@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Babepedia Batch Extractor & Auto-Fetcher (Babe Organizer)
 // @namespace    http://tampermonkey.net/
-// @version      14.30
+// @version      14.31
 // @description  Auto-fetch profile data + Safe List Moving with Multi-Page / Loop Support + Übertragung an den Babe Organizer (GitHub Pages)
 // @author       Mudkip
 // @match        https://www.babepedia.com/*
@@ -26,7 +26,10 @@
     // Lesezeichen-Modus (Handy ohne Tampermonkey): Das Lesezeichen lädt dieses Skript mit window.__BP_BM = 1
     // in die Seite. Dann gibt es keine GM_-Funktionen – Ersatz im Speicher bzw. über fetch (nur gleiche Seite).
     const BM = !!window.__BP_BM;
-    if (BM) {
+    // Nur-Lesen-Modus im Organizer: archivierte Seiten (web.archive.org lässt keine fremden Skripte zu) schickt das
+    // Lesezeichen als HTML an den Organizer, der dieses Skript mit window.__BP_BM_PARSE = { url } zum Auslesen lädt.
+    const PARSE = window.__BP_BM_PARSE || null;
+    if (BM || PARSE) {
         const mem = {};
         window.GM_getValue = (k, d) => (k in mem ? mem[k] : d);
         window.GM_setValue = (k, v) => { mem[k] = v; };
@@ -39,7 +42,7 @@
                 .then(r => r.text().then(txt => { clearTimeout(t); o.onload && o.onload({ status: r.status, responseText: txt, finalUrl: r.url, responseHeaders: '' }); }))
                 .catch(err => { clearTimeout(t); if (!ctl.signal.aborted) o.onerror && o.onerror(err); });
         };
-        if (location.hostname.endsWith('github.io')) return;
+        if (BM && location.hostname.endsWith('github.io')) return;
     }
 
     // Adresse des Tools (GitHub Pages)
@@ -53,7 +56,7 @@
     // ===================================================================
     // Teil 1: Läuft auf der Tool-Seite (github.io) und überträgt den Batch
     // ===================================================================
-    if (location.hostname.endsWith('github.io')) {
+    if (!PARSE && location.hostname.endsWith('github.io')) {
         // Nur auf dem Babe Organizer aktiv werden
         if (!document.querySelector('meta[name="bp-organizer"]')) return;
 
@@ -180,15 +183,16 @@
 
     // Internet Archive: https://web.archive.org/web/<Zeitstempel>/https://www.babepedia.com/babe/<Name>
     const ARCHIVE = (() => {
-        if (location.hostname !== 'web.archive.org') return null;
-        const m = location.href.match(/\/web\/(\d{8,14})[a-z_]*\/(?:https?:\/\/)?(?:www\.)?babepedia\.com(\/babe\/[^?#]+)/i);
+        const here = new URL(PARSE ? PARSE.url : location.href);
+        if (here.hostname !== 'web.archive.org') return null;
+        const m = here.href.match(/\/web\/(\d{8,14})[a-z_]*\/(?:https?:\/\/)?(?:www\.)?babepedia\.com(\/babe\/[^?#]+)/i);
         return m ? { ts: m[1], url: 'https://www.babepedia.com' + m[2].replace(/\/$/, '') } : false;
     })();
-    if (ARCHIVE === false) { if (BM) alert('Babe Organizer: Das ist kein archiviertes Babepedia-Profil (…/babe/Name).'); return; } // andere Archiv-Seite -> nichts tun
+    if (ARCHIVE === false) { if (PARSE) { window.__BP_PARSE = null; if (PARSE.ready) PARSE.ready('Das ist kein archiviertes Babepedia-Profil (…/babe/Name).'); return; } if (BM) alert('Babe Organizer: Das ist kein archiviertes Babepedia-Profil (…/babe/Name).'); return; } // andere Archiv-Seite -> nichts tun
 
     // Babepedia-Tab zum Eintragen von Noten (vom Tool aus geöffnet, ?bpvote=1): stimmt wie die Seite selbst ab
     // Start ohne Abhängigkeit von der Adresse (Babepedia kann ?bpvote=1 wegleiten): frischer Start-Auftrag im GM-Speicher
-    if (!BM && !ARCHIVE && window.top === window) {
+    if (!BM && !PARSE && !ARCHIVE && window.top === window) {
         const vJob = GM_getValue('bp_vote_job', null), vProg = GM_getValue('bp_vote_prog', null);
         const vOpen = vJob && Array.isArray(vJob.items) && !(vProg && vProg.id === vJob.id && vProg.finished);
         const vLaunch = GM_getValue('bp_vote_launch', 0) || 0;
@@ -691,7 +695,9 @@
 
         // Nur echte Bilddateien übernehmen. Ohne Foto zeigt Babepedia hier "noimg"-Links auf /uploadphotos/...
         const isImgUrl = (u) => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(String(u || ''));
-        const absImg = (u) => { try { return new URL(u, 'https://www.babepedia.com').href; } catch (e) { return ''; } };
+        // Archiv-Seiten schreiben Adressen als /web/<Zeit>im_/https://… um – die gehören zu web.archive.org
+        const baseFor = (u) => /^\/web\/\d/.test(String(u || '')) ? 'https://web.archive.org' : 'https://www.babepedia.com';
+        const absImg = (u) => { try { return new URL(u, baseFor(u)).href; } catch (e) { return ''; } };
 
         const mainImgEl = doc.querySelector('#profimg img, .profile-pic img, #bio-img img');
         const mainSrc = mainImgEl ? absImg(mainImgEl.getAttribute('src') || mainImgEl.getAttribute('data-src') || '') : '';
@@ -706,7 +712,7 @@
         data['Image 4 URL'] = profSelect[2] || '';
 
         const galleryUrls = new Set();
-        const absUrl = (u) => { try { return new URL(u, 'https://www.babepedia.com').href; } catch (e) { return ''; } };
+        const absUrl = (u) => { try { return new URL(u, baseFor(u)).href; } catch (e) { return ''; } };
         doc.querySelectorAll('.useruploads2 a[href], .useruploads2 img').forEach(el => {
             // Bevorzugt den Link aufs große Bild, sonst data-src/src des (lazy) Vorschaubilds
             let raw = el.tagName === 'A'
@@ -1079,6 +1085,7 @@
 
     // Einmalige Übernahme eines alten Batches aus dem localStorage (Version 12.x)
     (function migrateOldBatch() {
+        if (BM || PARSE) return;   // fremde Seite bzw. Organizer: nichts anfassen
         try {
             const old = JSON.parse(localStorage.getItem('bp_batch_data') || '[]');
             if (Array.isArray(old) && old.length) {
@@ -1698,6 +1705,15 @@
             st.innerHTML = '⚠︎ ' + String(err && err.message || err).replace(/</g, '&lt;') + close;
             bindClose();
         }
+    }
+    if (PARSE) {
+        window.__BP_PARSE = async (html) => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const { profileData } = await parseProfileFromDoc(doc, ARCHIVE ? ARCHIVE.url : PARSE.url);
+            return profileData;
+        };
+        if (PARSE.ready) PARSE.ready();
+        return;
     }
     if (BM) { runBookmarklet(); return; }
 
