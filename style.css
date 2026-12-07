@@ -1593,3 +1593,6 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .est-val { display: inline-flex; align-items: baseline; gap: 4px; width: auto; max-width: 100%; text-align: left; }
 .dx-facts.est { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .est-val { white-space: nowrap; }
+.rk-pickhint { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: #3a2030; color: #f3c1d6; font-size: .9em; }
+@media (hover: none), (max-width: 700px) { .rk-pick-btn { font-size: 12px; padding: 6px 4px; } }
+.dx-imgs { scroll-margin-top: 140px; }

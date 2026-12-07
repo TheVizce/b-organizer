@@ -804,7 +804,7 @@
   document.addEventListener('toggle', (ev) => {
     const t = ev.target; if (!t.classList) return;
     if (t.classList.contains('fd-sec')) { ui.fdOpen = t.open; saveUI(); }
-    if (t.classList.contains('dsec')) { ui.dOpen = Object.assign({}, ui.dOpen, { [t.dataset.dsec]: t.open }); saveUI(); }
+    if (t.classList.contains('dsec') && !t.dataset.noSave) { ui.dOpen = Object.assign({}, ui.dOpen, { [t.dataset.dsec]: t.open }); saveUI(); }
   }, true);
 
   async function loadLocalImages() {
@@ -3649,8 +3649,16 @@
     const m = $('#modal .detail') || document.querySelector('.detail'); if (!m) return;
     const bar = document.createElement('div');
     bar.className = 'rk-pickbar';
-    bar.innerHTML = `🖼️ <b>Anderes Bild für den Image Ranker wählen:</b> Klick auf „Dieses Bild nehmen“ unter dem gewünschten Bild. Elo, Duelle und Eigenschaften bleiben erhalten. <span data-rk-pick-msg></span>`;
+    bar.innerHTML = `🖼️ <b>Anderes Bild für den Image Ranker wählen:</b> unten bei „Alle Bilder“ auf „✔ Dieses Bild nehmen“ tippen. Elo, Duelle und Eigenschaften bleiben erhalten. <span data-rk-pick-msg></span>`;
     m.parentNode.insertBefore(bar, m);
+    // „Alle Bilder“ ist bei Personen standardmäßig zugeklappt – für die Auswahl aufklappen (ohne die Einstellung zu ändern) und hinscrollen
+    const sec = document.querySelector('.dx-imgs');
+    if (sec && !sec.open) { sec.dataset.noSave = '1'; sec.open = true; setTimeout(() => { delete sec.dataset.noSave; }, 100); }
+    if (sec) {
+      const hint = document.createElement('p'); hint.className = 'rk-pickhint'; hint.textContent = '🖼️ Bild für den Image Ranker: „✔ Dieses Bild nehmen“ unter dem gewünschten Bild antippen.';
+      const grid = sec.querySelector('.img-grid'); if (grid) grid.parentNode.insertBefore(hint, grid);
+      setTimeout(() => sec.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250);
+    }
     document.querySelectorAll('.img-grid .img-cell').forEach(cell => {
       const im = cell.querySelector('img[data-full]'); if (!im) return;
       const b = document.createElement('button');
