@@ -993,6 +993,7 @@
     }
     return a;
   }
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('act-year')) { ev.preventDefault(); const b = ev.target.parentElement.querySelector('[data-act]'); if (b) b.click(); } });
   // Lange inaktiv: Alter läuft weiter, das Bild im Kopf stammt aber aus der aktiven Zeit
   const LONG_INACTIVE = 5;
   function inactiveInfo(e) {
@@ -2087,6 +2088,7 @@
     { k: 'primary', label: 'Hauptbereich nicht bestätigt', hint: 'mehrere Bereiche, Hauptbereich automatisch', bp: true, test: e => catList(e).length > 1 && !(primaryCat(e) || {}).manual },
     { k: 'missing', label: 'Werte fehlen', hint: () => CORE_FIELDS.filter(([f]) => f !== '__img').map(([, l]) => l).join(', '), test: e => CORE_FIELDS.some(([f]) => f !== '__img' && isMissing(e, f)) },
     { k: 'estcup', label: 'Cup fehlt (weder Wert noch Schätzung)', hint: 'in der Detailansicht unter „fehlt“ grob schätzen', bp: true, test: e => !cupGroup(e) && !estOf(e, 'Cup-Gruppe') },
+    { k: 'activity', label: 'Aktivität unbekannt (ab 30)', hint: 'noch aktiv oder seit wann nicht mehr – in der Detailansicht unter dem Steckbrief nachtragen', bp: true, test: e => activityUnknown(e) },
     { k: 'known', label: 'Sympathie-Basis offen', hint: 'bewertet, aber „erlebt / nur Eindruck“ fehlt', test: e => rateable(e) && !knownOf(e) && SCORE_CATS.some(c => num(v(e, c.f)) != null) },
     { k: 'unkimp', label: 'Nur Eindruck, noch nicht eingeschätzt', hint: 'Sympathie nach Eindruck: wirkt eher sympathisch / durchschnittlich / eher unsympathisch', test: e => rateable(e) && knownOf(e) === 'nein' && num(v(e, 'Sympathy Score')) == null },
     { k: 'quick', label: 'Schnell angelegt – noch ausfüllen', hint: 'bis du den Eintrag einmal über „Bearbeiten“ speicherst', chars: true, test: e => !!e._quick },
@@ -3733,7 +3735,7 @@
     const cropBtn = imgs.length ? `<button class="dx-crop" data-crop="${esc(e._id)}" title="Bildausschnitt fürs Kachelbild einstellen (zoomen und verschieben)">✂ Ausschnitt${coverCrop(e) ? ' ✓' : ''}</button>` : '';
     const cover = imgs.length ? `${cropBtn}<button class="dx-cover cover-chk ${coverChecked(e) ? 'on' : ''}" data-cover-chk="${esc(e._id)}" title="Kachelbild als geprüft markieren (K)">${coverChecked(e) ? '✓ Kachelbild geprüft' : coverElsewhere(e) ? '📁 auf anderem Gerät geprüft' : '☐ Kachelbild prüfen'}</button>${altLine}` : altLine;
     const facts = FACT_FIELDS.map(f => [f, f === 'Nationality' ? natDisplay(e) : f === 'Bra/Cup' && cupGroup(e) ? `${fmtValue(e, f)} · ${cupGroupShort(cupGroup(e)).toLowerCase()}` : fmtValue(e, f)]).filter(([, x]) => x !== '');
-    const card = facts.length || Object.keys(EST_DEFS).length ? `<div class="dx-card"><h3>Steckbrief</h3><dl class="dx-facts">${facts.map(([f, x]) => `<div><dt>${esc(FACT_LABELS[f] || lab(f))}</dt><dd>${esc(x)}${estCheckHTML(e, f)}</dd></div>`).join('')}</dl>${estBlockHTML(e)}</div>` : '';
+    const card = facts.length || Object.keys(EST_DEFS).length ? `<div class="dx-card"><h3>Steckbrief</h3><dl class="dx-facts">${facts.map(([f, x]) => `<div><dt>${esc(FACT_LABELS[f] || lab(f))}</dt><dd>${esc(x)}${estCheckHTML(e, f)}</dd></div>`).join('')}</dl>${estBlockHTML(e)}${actBlockHTML(e)}</div>` : '';
     const lk = links.length || galleries.length ? `<div class="dx-card"><h3>Links</h3><div class="dx-links">${links.map(f => `<a href="${esc(v(e, f))}" target="_blank" rel="noopener noreferrer" title="${esc(v(e, f))}"><span>${LINK_ICONS[f] || '🔗'}</span>${esc(linkLabel(f).replace(/^🏛️ /, ''))}</a>`).join('')}${galleries.map((u, i) => IS_CHARS ? refLinkHTML(u) : `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span>🖼</span>Galerie ${i + 1}</a>`).join('')}</div></div>` : '';
     return thumbs + cover + card + lk;
   }
@@ -3744,6 +3746,15 @@
     const est = estMap(e)[k]; if (!est) return '';
     const real = EST_DEFS[k].real(e), ok = real === est;
     return ` <span class="est-chk ${ok ? 'ok' : 'no'}" title="Deine Schätzung war „${esc(deVal(k, est))}“${ok ? ' – richtig' : ` – tatsächlich „${esc(deVal(k, real))}“`}">≈ ${ok ? '✓' : '✗ ' + esc(deVal(k, est))}<button data-est-del="${esc(k)}" data-id="${esc(e._id)}" title="Schätzung entfernen">×</button></span>`;
+  }
+  // Aktivität unbekannt (ab 30): schnell nachtragen, damit „macht noch Content“ und „hat früher Content gemacht“ unterscheidbar werden
+  const activityUnknown = (e) => !IS_CHARS && !v(e, 'Died') && (age(e) ?? 0) >= 30 && (!v(e, 'Active') || (!isTrue(v(e, 'Active')) && !inactiveInfo(e)));
+  function actBlockHTML(e) {
+    if (!activityUnknown(e)) return '';
+    const id = esc(e._id), y = new Date().getFullYear();
+    return `<div class="act-miss"><span class="muted">${v(e, 'Active') ? 'Inaktiv seit wann?' : 'Aktivität unbekannt:'}</span>
+      ${v(e, 'Active') ? '' : `<button class="est-add" data-act="true" data-id="${id}" title="macht weiterhin Content">noch aktiv</button>`}
+      <span class="act-end">aufgehört <input type="number" class="act-year" min="1950" max="${y}" placeholder="Jahr" inputmode="numeric"><button class="est-add" data-act="false" data-id="${id}" title="Jahr ungefähr reicht">✓</button></span></div>`;
   }
   function estBlockHTML(e) {
     const keys = Object.keys(EST_DEFS); if (!keys.length) return '';
@@ -5856,6 +5867,17 @@
     if (cchk) { const e = byId(cchk.dataset.coverChk); if (e) { coverAction(e, null); render(); showDetail(e._id); } return; }
     const eo = t.closest('[data-est-open]');
     if (eo) { const k = eo.dataset.estOpen; estOpen = k && !(estOpen && estOpen.k === k && estOpen.id === eo.dataset.id) ? { id: eo.dataset.id, k } : null; refreshDetailOf(eo.dataset.id); return; }
+    const ab = t.closest('[data-act]');
+    if (ab) {
+      const e = byId(ab.dataset.id); if (!e) return;
+      if (ab.dataset.act === 'true') { e.Active = 'true'; e['Active till'] = ''; }
+      else {
+        const inp = ab.parentElement.querySelector('.act-year'), yr = Math.round(+inp.value);
+        if (!(yr >= 1950 && yr <= new Date().getFullYear())) { inp.focus(); toast('Bitte ein Jahr eintragen (ungefähr reicht).'); return; }
+        e.Active = 'false'; e['Active till'] = String(yr);
+      }
+      e._updated = Date.now(); save(); refreshItem(e._id); refreshDetailOf(e._id); refreshFilters(); return;
+    }
     const es = t.closest('[data-est-set]');
     if (es) { const e = byId(es.dataset.id); if (e) { setEst(e, es.dataset.k, es.dataset.estSet); estOpen = null; saveQuiet(); refreshItem(e._id); refreshDetailOf(e._id); refreshFilters(); } return; }
     const ed = t.closest('[data-est-del]');

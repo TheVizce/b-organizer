@@ -1596,3 +1596,7 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .rk-pickhint { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: #3a2030; color: #f3c1d6; font-size: .9em; }
 @media (hover: none), (max-width: 700px) { .rk-pick-btn { font-size: 12px; padding: 6px 4px; } }
 .dx-imgs { scroll-margin-top: 140px; }
+/* Aktivität nachtragen (Steckbrief) */
+.act-miss { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; font-size: 12px; }
+.act-end { display: inline-flex; align-items: center; gap: 4px; }
+.act-year { width: 70px; padding: 3px 6px; font-size: 12px; background: var(--bg2, #1b1b22); color: inherit; border: 1px solid var(--line, #333); border-radius: 6px; }
