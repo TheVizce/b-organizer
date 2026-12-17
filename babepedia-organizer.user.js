@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Babepedia Batch Extractor & Auto-Fetcher (Babe Organizer)
 // @namespace    http://tampermonkey.net/
-// @version      14.32
+// @version      14.33
 // @description  Auto-fetch profile data + Safe List Moving with Multi-Page / Loop Support + Übertragung an den Babe Organizer (GitHub Pages)
 // @author       Mudkip
 // @match        https://www.babepedia.com/*
@@ -31,8 +31,16 @@
     const PARSE = window.__BP_BM_PARSE || null;
     if (BM || PARSE) {
         const mem = {};
-        window.GM_getValue = (k, d) => (k in mem ? mem[k] : d);
-        window.GM_setValue = (k, v) => { mem[k] = v; };
+        // Im Lesezeichen-Modus bleibt die Liste bekannter Profile im localStorage von babepedia.com (nicht im Tool-Speicher)
+        const KEEP = BM ? { bp_known_organizer: 'bporg_known' } : {};
+        window.GM_getValue = (k, d) => {
+            if (KEEP[k]) { try { const x = localStorage.getItem(KEEP[k]); return x ? JSON.parse(x) : d; } catch (e) { return d; } }
+            return k in mem ? mem[k] : d;
+        };
+        window.GM_setValue = (k, v) => {
+            if (KEEP[k]) { try { localStorage.setItem(KEEP[k], JSON.stringify(v)); } catch (e) { alert('Babe Organizer: Liste konnte nicht gespeichert werden (' + (e && e.message || e) + ')'); } return; }
+            mem[k] = v;
+        };
         window.GM_addStyle = () => {};
         window.GM_setClipboard = () => {};
         window.GM_openInTab = (u) => window.open(u, '_blank');
@@ -1696,6 +1704,47 @@
     }
 
     // Lesezeichen: Profil lesen und mit einem Knopf an den Organizer übergeben (Daten stehen nur in der Adresse nach #)
+    // Liste bekannter Profile kommt vom Organizer zurück: …babepedia.com/…#bpknown=<deflate-raw, base64url>
+    async function knownFromHash() {
+        if (!location.hash.startsWith('#bpknown=')) return null;
+        const raw = location.hash.slice('#bpknown='.length);
+        history.replaceState(null, '', location.pathname + location.search);
+        const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+        const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const d = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
+        if (!d || !Array.isArray(d.s)) throw new Error('Liste aus dem Organizer ist unvollständig.');
+        GM_setValue('bp_known_organizer', { slugs: d.s, ids: Array.isArray(d.i) ? d.i : [], count: d.n || d.s.length, at: d.at || new Date().toISOString() });
+        return d.s.length;
+    }
+    function addKnownSlug(url, id) {
+        const org = GM_getValue('bp_known_organizer', null); if (!org) return;
+        const sl = slugOfUrl(url);
+        if (sl && !org.slugs.includes(sl)) { org.slugs.push(sl); org.count = (org.count || 0) + 1; }
+        if (id && !(org.ids || []).includes(String(id))) (org.ids = org.ids || []).push(String(id));
+        GM_setValue('bp_known_organizer', org);
+    }
+    const btnCss = 'padding:8px 14px;border-radius:8px;background:#ad3a63;color:#fff;text-decoration:none;font-weight:600;display:inline-block';
+    const refreshLink = (label) => `<a href="${TOOL_URL}#bpknown=${encodeURIComponent(location.href.split('#')[0])}" style="${btnCss}">${label}</a>`;
+    // Listen- und Kachelseiten: bekannte Profile ausgrauen (wie mit dem Skript am PC)
+    function runMarkMode(st, close, got) {
+        const org = GM_getValue('bp_known_organizer', null);
+        const row = (html) => `<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${html}</div>`;
+        if (!org) { st.innerHTML = 'Noch keine Liste aus dem Organizer auf diesem Gerät. Der Organizer öffnet sich kurz und schickt dich hierher zurück – danach das Lesezeichen nochmal antippen.' + row(refreshLink('↻ Liste holen') + close); return; }
+        const count = () => {
+            if (isStandings()) { const k = getKnownSets(), r = standingsRowsFrom(document); return [r.filter(x => isKnown(x, k)).length, r.length]; }
+            if (isOwnList()) return [0, 0];
+            const k = getKnownSets(), t = thumbItems(document); return [t.filter(x => k.slugs.has(slugOfUrl(x.url))).length, t.length];
+        };
+        if (isStandings()) {
+            markKnownRows();
+            let t = null; new MutationObserver(() => { clearTimeout(t); t = setTimeout(markKnownRows, 150); }).observe(document.body, { childList: true, subtree: true });
+        } else watchThumbs();
+        const [n, total] = count();
+        const head = got != null ? `✓ Liste übernommen (${got} Profile). ` : '';
+        const info = isOwnList() ? 'In deinen eigenen Listen wird nichts ausgegraut.' : total ? `<b>${n} von ${total}</b> ausgegraut (schon im Organizer).` : 'Auf dieser Seite wurden keine Profile gefunden.';
+        st.innerHTML = `${head}${info}<div style="font-size:12px;opacity:.7;margin-top:4px">Liste vom ${fmtDate(org.at)} · ${org.count} Einträge · Nachgeladenes wird mit ausgegraut.</div>` + row(refreshLink('↻ Aktualisieren') + close);
+    }
     async function runBookmarklet() {
         const box = document.createElement('div');
         box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483647;max-width:460px;margin:0 auto;background:#16161c;color:#eee;border:1px solid #ad3a63;border-radius:12px;padding:14px 16px;font:15px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6)';
@@ -1705,7 +1754,8 @@
         const close = '<button id="bpbm-x" style="margin-left:8px;padding:8px 12px;border:1px solid #555;border-radius:8px;background:none;color:#ccc;font:inherit">Schließen</button>';
         const bindClose = () => { const x = box.querySelector('#bpbm-x'); if (x) x.onclick = () => box.remove(); };
         try {
-            if (!ARCHIVE && !/\/babe\/[^/?#]+/i.test(location.pathname)) throw new Error('Bitte auf einer Profilseite (…/babe/Name) ausführen.');
+            const got = ARCHIVE ? null : await knownFromHash();
+            if (!ARCHIVE && !/\/babe\/[^/?#]+/i.test(location.pathname)) { runMarkMode(st, close, got); bindClose(); return; }
             const { profileData, babeId } = await parseProfileFromDoc(document, ARCHIVE ? ARCHIVE.url : location.href.split('#')[0]);
             if (!profileData.Name) throw new Error('Auf dieser Seite wurde kein Profil gefunden.');
             const json = JSON.stringify({ v: 1, items: [profileData] });
@@ -1713,8 +1763,10 @@
             const href = TOOL_URL + '#bpimport=' + b64;
             let moved = '';
             if (!ARCHIVE && babeId) { try { await safeMoveBabeBetweenLists(babeId, LIST_NEU, LIST_GELISTET); moved = ' · auf Babepedia nach GELISTET verschoben'; } catch (e) { moved = ''; } }
-            st.innerHTML = `<b>${profileData.Name.replace(/</g, '&lt;')}</b> gelesen${ARCHIVE ? ' (Archiv)' : ''}${moved}.<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"><a href="${href}" target="_blank" rel="noopener" style="padding:8px 14px;border-radius:8px;background:#ad3a63;color:#fff;text-decoration:none;font-weight:600">➕ Im Organizer übernehmen</a>${close}</div>`;
+            const kn = !ARCHIVE && GM_getValue('bp_known_organizer', null) ? (() => { const k = getKnownSets(); return (babeId && k.ids.has(String(babeId))) || k.slugs.has(slugOfUrl(location.href)); })() : false;
+            st.innerHTML = `<b>${profileData.Name.replace(/</g, '&lt;')}</b> gelesen${ARCHIVE ? ' (Archiv)' : ''}${moved}.${kn ? ' <span style="color:#7fd18b">✓ schon im Organizer</span> – Übernehmen aktualisiert den Eintrag.' : ''}<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"><a id="bpbm-go" href="${href}" target="_blank" rel="noopener" style="${btnCss}">${kn ? '↻ Im Organizer aktualisieren' : '➕ Im Organizer übernehmen'}</a>${close}</div>`;
             bindClose();
+            const go = box.querySelector('#bpbm-go'); if (go && !ARCHIVE) go.addEventListener('click', () => addKnownSlug(location.href, babeId));
         } catch (err) {
             st.innerHTML = '⚠︎ ' + String(err && err.message || err).replace(/</g, '&lt;') + close;
             bindClose();

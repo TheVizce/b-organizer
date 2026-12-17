@@ -6636,6 +6636,7 @@
     if (location.hash.startsWith('#bpimport=')) { importFromHash(); return; }
     if (location.hash === '#bparchive') { importArchiveFromOpener(); return; }
     if (location.hash.startsWith('#bparc=')) { importArchiveFromHash(); return; }
+    if (location.hash.startsWith('#bpknown=')) { sendKnownToBookmarklet(); return; }
     const m = location.hash.match(/^#e=([^&]+)(?:&pick=(\d+)&tab=(.*))?$/);
     if (!m || !ready) return;
     const id = decodeURIComponent(m[1]);
@@ -6679,6 +6680,27 @@
     window.addEventListener('message', onMsg);
   }
   // Archiv per Lesezeichen (aktueller Weg): #bparc=<base64url(deflate-raw(JSON {u, h}))> – verkleinertes Seiten-HTML
+  // Handy-Lesezeichen „Bekannte ausgrauen“: Babepedia kann den Speicher des Organizers nicht lesen. Das Lesezeichen
+  // schickt deshalb hierher (#bpknown=<Rücksprung>), der Organizer hängt die bekannten Profile gepackt an die
+  // Babepedia-Adresse und springt zurück. Dort merkt sich das Lesezeichen die Liste (localStorage von babepedia.com).
+  async function sendKnownToBookmarklet() {
+    if (!ready) return;
+    let ret = ''; try { ret = decodeURIComponent(location.hash.slice('#bpknown='.length)); } catch {}
+    if (IS_CHARS) { location.href = location.pathname + location.hash; return; }
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!/^https:\/\/(www\.)?babepedia\.com\//i.test(ret)) { toast('Rücksprung-Adresse fehlt oder ist keine Babepedia-Seite.', 'err'); return; }
+    try {
+      if (typeof CompressionStream === 'undefined') throw new Error('dieser Browser kann nicht packen – bitte aktualisieren');
+      const s = [], i = [];
+      for (const e of entries) { const x = slugOf(e['Profile URL']); if (x) s.push(x); const id = v(e, 'Babe ID'); if (id) i.push(String(id)); }
+      const json = JSON.stringify({ v: 1, s, i, n: entries.length, at: new Date().toISOString() });
+      const buf = new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+      let bin = ''; for (let k = 0; k < buf.length; k += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(k, k + 0x8000));
+      const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      toast(`${s.length} bekannte Profile → zurück zu Babepedia …`, 'ok');
+      setTimeout(() => location.replace(ret.split('#')[0] + '#bpknown=' + b64), 400);
+    } catch (err) { toast('Liste konnte nicht erstellt werden: ' + (err && err.message || err), 'err'); }
+  }
   async function importArchiveFromHash() {
     if (!ready) return;
     const raw = location.hash.slice('#bparc='.length);
