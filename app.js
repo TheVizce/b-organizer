@@ -993,6 +993,18 @@
     }
     return a;
   }
+  // Lange inaktiv: Alter läuft weiter, das Bild im Kopf stammt aber aus der aktiven Zeit
+  const LONG_INACTIVE = 5;
+  function inactiveInfo(e) {
+    if (IS_CHARS || v(e, 'Died') || !v(e, 'Active') || isTrue(v(e, 'Active'))) return null;
+    const m = String(v(e, 'Active till') || '').match(/(1[89]\d\d|20\d\d)/);
+    if (!m) return null;
+    const till = +m[1], b = String(v(e, 'Born')).match(/(\d{4})$/);
+    return { till, yrs: new Date().getFullYear() - till, then: b ? till - +b[1] : null };
+  }
+  const longInactive = (e) => { const i = inactiveInfo(e); return i && i.yrs >= LONG_INACTIVE ? i : null; };
+  const inactiveTip = (i) => `seit ${i.yrs} Jahren inaktiv (zuletzt ${i.till}${i.then != null ? `, damals ca. ${i.then}` : ''})`;
+  const ageShort = (e) => { const a = age(e); if (a == null) return ''; const i = longInactive(e); return i ? `${a} J. (inaktiv seit ${i.till})` : `${a} J.`; };
   // Babepedia-Platzhalter (kein echtes Foto) erkennen: Babepedia-Bilder liegen sonst unter /pics/ bzw. /user-uploads/
   function isPlaceholder(u) {
     u = String(u || '').trim();
@@ -2207,7 +2219,9 @@
         if (rf === 'unscored' && hasScore(e)) return false;
         if (rf === 'sc-diff' && !(hasScore(e) && siteRating(e) != null && Number(v(e, 'My Rating')) !== siteRating(e))) return false;
       }
-      if (act && String(v(e, 'Active') || 'false') !== act) return false;
+      if (act === 'long5' || act === 'long10') { const i = inactiveInfo(e); if (!i || i.yrs < (act === 'long5' ? 5 : 10)) return false; }
+      else if (act === 'recent') { if (!v(e, 'Active') || longInactive(e) || (!isTrue(v(e, 'Active')) && !inactiveInfo(e))) return false; }
+      else if (act && String(v(e, 'Active') || 'false') !== act) return false;
       for (const [f, val] of Object.entries(fv)) {
         if (!val) continue;
         const ev = v(e, f) || (EST_DEFS[f] && useEst() ? estOf(e, f) : '');
@@ -2285,6 +2299,8 @@
       of: e => { const a = age(e); return a == null ? '' : band(a, [[18, 'unter 18'], [25, '18–24'], [30, '25–29'], [35, '30–34'], [40, '35–39'], [50, '40–49'], [Infinity, 'ab 50']]); } },
     'Karrierestart': { src: 'Years active', order: ['vor 2000', '2000–2009', '2010–2014', '2015–2019', 'ab 2020'],
       of: e => band(yearOf(v(e, 'Years active')), [[2000, 'vor 2000'], [2010, '2000–2009'], [2015, '2010–2014'], [2020, '2015–2019'], [Infinity, 'ab 2020']]) },
+    'Alter (zuletzt aktiv)': { src: 'Active till', order: ['unter 25', '25–29', '30–34', '35–39', '40–49', 'ab 50'],
+      of: e => { const i = longInactive(e), a = i ? i.then : age(e); return a == null ? '' : band(a, [[25, 'unter 25'], [30, '25–29'], [35, '30–34'], [40, '35–39'], [50, '40–49'], [Infinity, 'ab 50']]); } },
     'Babepedia-Ø (grob)': { src: 'Global Rating', order: ['unter 8,0', '8,0–8,49', '8,5–8,69', '8,7–8,79', '8,8–8,89', 'ab 8,9'],
       of: e => band(num(v(e, 'Global Rating')), [[8, 'unter 8,0'], [8.5, '8,0–8,49'], [8.7, '8,5–8,69'], [8.8, '8,7–8,79'], [8.9, '8,8–8,89'], [Infinity, 'ab 8,9']]) },
     'Geburtsland': { src: 'Birthplace', of: e => { const bp = v(e, 'Birthplace'); if (!bp || bp.toLowerCase() === 'n/a') return ''; const last = bp.split(',').pop().trim(); return last ? (COUNTRY_ALIAS[last.toLowerCase()] || last) : ''; } },
@@ -2345,7 +2361,7 @@
     : [['f-nationality', 'Nationalität'], ['f-cat', 'Bereich'], ['f-hair', 'Haarfarbe'], ['f-eyes', 'Augenfarbe'], ['f-body', 'Figur'],
     ['f-active', 'Aktiv'], ['f-rating', 'Noten'], ['f-ranker', 'Ranker'], ['f-missing', 'Fehlende Werte'], ['f-status', 'Profil-Status'], ['f-todo', 'Zu erledigen'], ['f-fav', 'nur Favoriten']];
   const EXTRA_FILTER_CHOICES = IS_CHARS ? ['Known', 'Cover Checked', 'Origin', 'Role', 'Eye color', 'Body type', 'Erster Auftritt (Jahrzehnt)', 'Voice Actor', 'Actress', 'Tags', 'Favorite',
-    'Score', 'Design Score', 'Sympathy Score'] : ['Cover Checked', 'Ethnicity', 'Sexuality', 'Professions', 'Geburtsland', 'Geburtsjahrzehnt', 'Altersgruppe', 'Größenklasse', 'Gewichtsklasse', 'Cup-Gruppe', 'Boobs', 'Tattoos', 'Piercings',
+    'Score', 'Design Score', 'Sympathy Score'] : ['Cover Checked', 'Ethnicity', 'Sexuality', 'Professions', 'Geburtsland', 'Geburtsjahrzehnt', 'Altersgruppe', 'Alter (zuletzt aktiv)', 'Größenklasse', 'Gewichtsklasse', 'Cup-Gruppe', 'Boobs', 'Tattoos', 'Piercings',
     'Karrierestart', 'Tags', 'Score', 'User Rating', 'Babepedia-Ø (grob)', 'Known', 'Exact Birthdate', 'Favorite',
     'Face Score', 'Body Score', 'Hot Score', 'Cute Score', 'Sympathy Score'];
   const MULTI_FIELDS = new Set(['Professions', 'Tags', 'AKA']);
@@ -2362,6 +2378,7 @@
   const xfOrder = {};  // Feld -> Werte in Reihenfolge (für „mindestens“/„höchstens“)
 
   function fieldValues(e, f) {
+    if (f === '__inactive') { const i = inactiveInfo(e); return i ? [String(i.yrs)] : []; }
     if (f === 'Alter') { const a = age(e); return a == null ? [] : [String(a)]; }
     if (f === 'Geburtsjahr') { const m = String(v(e, 'Born')).match(/(\d{4})$/); return m ? [m[1]] : []; }
     if (GROUPED[f]) { const g = GROUPED[f].of(e); return g ? [g] : []; }
@@ -2374,7 +2391,7 @@
     return [raw];
   }
   function cardValue(e, f) {
-    if (f === 'Alter') { const a = age(e); return a == null ? '' : `${a} J.`; }
+    if (f === 'Alter') { const a = age(e); if (a == null) return ''; const i = longInactive(e); return i ? `${a} J. · ⏸ seit ${i.till}` : `${a} J.`; }
     if (f === 'Geburtsjahr') return fieldValues(e, f)[0] || '';
     if (f === 'Cup-Gruppe') { const g = cupGroup(e) || estOf(e, 'Cup-Gruppe'); return g ? `${cupGroup(e) ? '' : '≈ '}Oberweite ${cupGroupShort(g).toLowerCase()}` : ''; }
     if (EST_DEFS[f] && !v(e, f) && estOf(e, f)) return `≈ ${deVal(f, estOf(e, f))}`;
@@ -2772,7 +2789,7 @@
     ? { name: 'Name', uni: 'Universe', universum: 'Universe', medium: 'Medium', stil: 'Style', spezies: 'Species', rolle: 'Role', herkunft: 'Origin', haar: 'Hair color', augen: 'Eye color', figur: 'Body type',
         tag: 'Tags', tags: 'Tags', notiz: 'Notes', sprecherin: 'Voice Actor', bekannt: 'Known', basis: 'Known', note: 'Score', design: 'Design Score', persönlichkeit: 'Sympathy Score', per: 'Sympathy Score', sym: 'Sympathy Score', jahr: 'First Appearance' }
     : { name: 'Name', nat: 'Nationality', land: 'Nationality', haar: 'Hair color', augen: 'Eye color', figur: 'Body type', cup: 'Bra/Cup', größe: 'Height', groesse: 'Height', gr: 'Height', gewicht: 'Weight',
-        alter: 'Alter', jahr: 'Geburtsjahr', note: 'Score', gesicht: 'Face Score', body: 'Body Score', hot: 'Hot Score', cute: 'Cute Score', sym: 'Sympathy Score', bp: 'Global Rating', rang: 'Rank',
+        alter: 'Alter', jahr: 'Geburtsjahr', inaktiv: '__inactive', note: 'Score', gesicht: 'Face Score', body: 'Body Score', hot: 'Hot Score', cute: 'Cute Score', sym: 'Sympathy Score', bp: 'Global Rating', rang: 'Rank',
         tag: 'Tags', tags: 'Tags', beruf: 'Professions', bereich: 'Profession Category', notiz: 'Notes', ethnie: 'Ethnicity', ort: 'Birthplace', tattoo: 'Tattoos', piercing: 'Piercings', bekannt: 'Known', basis: 'Known' };
   const CUP_RANK = ['AAA', 'AA', 'A', 'B', 'C', 'D', 'DD', 'DDD', 'E', 'F', 'FF', 'G', 'GG', 'H', 'HH', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
   const cupRank = (x) => { const m = String(x || '').toUpperCase().match(/[A-Z]+/); if (!m) return null; const i = CUP_RANK.indexOf(m[0]); return i < 0 ? (m[0].startsWith('Z') ? 40 : null) : i; };
@@ -2929,7 +2946,7 @@
           <td><strong>${esc(v(e, 'Name'))}</strong></td>
           <td>${esc(natDisplay(e))}</td>
           <td>${esc(v(e, 'Profession Category'))}</td>
-          <td class="num">${age(e) ?? ''}</td>
+          <td class="num"${longInactive(e) ? ` title="${esc(inactiveTip(longInactive(e)))}"` : ''}>${age(e) ?? ''}${longInactive(e) ? ' ⏸' : ''}</td>
           <td class="num">${esc(v(e, 'Height'))}</td>
           <td>${esc(v(e, 'Hair color'))}</td>
           <td>${esc(v(e, 'Measurements'))}</td>
@@ -3172,7 +3189,7 @@
   const PT_PROPS = IS_CHARS
     ? ['Universe', 'Medium', 'Style', 'Origin', 'Species', 'Role', 'Hair color', 'Eye color', 'Body type', 'Erster Auftritt (Jahrzehnt)', 'Voice Actor', 'Known', 'Tags', 'Favorite']
     : ['__primary', 'Profession Category', 'Nationality', 'Geburtsland', 'Ethnicity', 'Hair color', 'Eye color', 'Body type', 'Boobs', 'Cup-Gruppe', 'Größenklasse', 'Gewichtsklasse',
-       'Altersgruppe', 'Geburtsjahrzehnt', 'Karrierestart', 'Sexuality', 'Tattoos', 'Piercings', 'Babepedia-Ø (grob)', 'Active', 'Known', 'Tags', 'Favorite'];
+       'Altersgruppe', 'Alter (zuletzt aktiv)', 'Geburtsjahrzehnt', 'Karrierestart', 'Sexuality', 'Tattoos', 'Piercings', 'Babepedia-Ø (grob)', 'Active', 'Known', 'Tags', 'Favorite'];
   const ptLabel = (f) => f === '__primary' ? 'Hauptbereich' : f === 'Profession Category' ? 'Berufskategorie' : lab(f);
   function propStatsHTML(list) {
     const f = PT_PROPS.includes(ui.ptProp) ? ui.ptProp : PT_PROPS[0];
@@ -3420,7 +3437,7 @@
   function fmtValue(e, f) {
     const val = v(e, f);
     if (!val) return '';
-    if (f === 'Born') return fmtDate(val, isTrue(e['Exact Birthdate'])) + (age(e) !== null && !v(e, 'Died') ? ` (${age(e)} Jahre)` : '');
+    if (f === 'Born') { const i = longInactive(e); return fmtDate(val, isTrue(e['Exact Birthdate'])) + (age(e) !== null && !v(e, 'Died') ? ` (${age(e)} Jahre${i ? ` · ⏸ inaktiv seit ${i.till}${i.then != null ? `, damals ca. ${i.then}` : ''}` : ''})` : ''); }
     if (f === 'Died') return fmtDate(val, true) + (age(e) !== null ? ` (mit ${age(e)})` : '');
     if (f === 'Nationality') return natDisplay(e);
     if (TYPES[f] === 'date') return fmtDate(val, true);
@@ -4592,7 +4609,7 @@
       // Infos
       const nameB = $('.sl-name', s.el); nameB.textContent = v(e, 'Name'); nameB.title = 'Details öffnen (D)';
       const sc = scoreOf(e);
-      $('.sl-meta', s.el).textContent = s.cfg.infoNote ? [natDisplay(e), age(e) != null ? age(e) + ' J.' : '', sc ? `Tool-Note ${sc.ten.toFixed(1).replace('.', ',')}` : '', it.n > 1 ? `Bild ${it.k + 1}/${it.n}` : ''].filter(Boolean).join(' · ') : '';
+      $('.sl-meta', s.el).textContent = s.cfg.infoNote ? [natDisplay(e), ageShort(e), sc ? `Tool-Note ${sc.ten.toFixed(1).replace('.', ',')}` : '', it.n > 1 ? `Bild ${it.k + 1}/${it.n}` : ''].filter(Boolean).join(' · ') : '';
       const entriesTotal = new Set(s.items.map(x => x.id)).size;
       $('.sl-count', s.el).innerHTML = `${j + 1} / ${s.items.length}<span class="sl-long"> Bilder · ${entriesTotal} Einträge</span>`;
       slideSpeedText();
@@ -5484,7 +5501,7 @@
     const { el } = rater;
     $('.rt-name', el).textContent = (isTrue(e.Favorite) ? '♥ ' : '') + v(e, 'Name');
     $('.rt-count', el).textContent = `${rater.i + 1} / ${rater.ids.length}` + (rater.done ? ` · ${rater.done} bewertet` : '');
-    $('.rt-meta', el).innerHTML = [natDisplay(e), age(e) != null ? age(e) + ' J.' : '', v(e, 'Professions'), siteRating(e) != null ? `meine Babepedia-Note ${v(e, 'User Rating')}` : '', v(e, 'Global Rating') ? `Babepedia Ø ${v(e, 'Global Rating')}` : '', e._ranker ? `Ranker ${e._ranker.tier} · ${e._ranker.score}` : '', v(e, 'My Rating (old)') ? `alte eigene Note ${v(e, 'My Rating (old)')}` : ''].filter(Boolean).map(esc).join(' · ');
+    $('.rt-meta', el).innerHTML = [natDisplay(e), ageShort(e), v(e, 'Professions'), siteRating(e) != null ? `meine Babepedia-Note ${v(e, 'User Rating')}` : '', v(e, 'Global Rating') ? `Babepedia Ø ${v(e, 'Global Rating')}` : '', e._ranker ? `Ranker ${e._ranker.tier} · ${e._ranker.score}` : '', v(e, 'My Rating (old)') ? `alte eigene Note ${v(e, 'My Rating (old)')}` : ''].filter(Boolean).map(esc).join(' · ');
     rater.img = 0; rater.refOpen = {}; rater.preview = null; rater.startScored = hasScore(e);
     if (rater.cmp) { rater.cmp.remove(); rater.cmp = null; }
     const ta = $('.rt-notes textarea', el); ta.value = e.Notes || ''; ta.dataset.eid = e._id;
